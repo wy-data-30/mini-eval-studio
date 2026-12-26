@@ -1,0 +1,242 @@
+export class UserAbortError extends Error {
+  constructor(message = '评测已手动停止') {
+    super(message);
+    this.name = 'UserAbortError';
+  }
+}
+
+export interface ChatCompletionParams {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userInput: string;
+  temperature: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface ChatCompletionOutput {
+  content: string;
+  latencyMs: number;
+  totalTokens: number | null;
+}
+
+/**
+ * 归一化拼接 /chat/completions 接口地址
+ */
+export function buildChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return 'https://api.openai.com/v1/chat/completions';
+  }
+  if (trimmed.endsWith('/chat/completions')) {
+    return trimmed;
+  }
+  return `${trimmed}/chat/completions`;
+}
+
+/**
+ * 将 HTTP 状态码翻译为简明中文错误原因
+ */
+function formatHttpStatusError(status: number, serverDetail?: string): string {
+  const detailSuffix = serverDetail ? `（${serverDetail.slice(0, 120)}）` : '';
+
+  switch (status) {
+    case 400:
+      return `请求参数有误 (HTTP 400)：请检查模型名称或参数配置${detailSuffix}`;
+    case 401:
+      return `鉴权失败 (HTTP 401)：API Key 无效、缺失或已过期，请检查 API 设置${detailSuffix}`;
+    case 402:
+      return `账户额度不足 (HTTP 402)：请检查对应平台的账户余额${detailSuffix}`;
+    case 403:
+      return `访问被拒绝 (HTTP 403)：当前 Key 无权调用该模型或被网关拦截${detailSuffix}`;
+    case 404:
+      return `接口或模型不存在 (HTTP 404)：请检查 Base URL（通常以 /v1 结尾）与模型名称${detailSuffix}`;
+    case 429:
+      return `请求受限 (HTTP 429)：触发并发/频率限制或额度耗尽，建议调低并发数后重试${detailSuffix}`;
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+      return `上游模型服务异常 (HTTP ${status})：服务端暂时不可用，请稍后点击重试${detailSuffix}`;
+    default:
+      return `接口返回异常状态 (HTTP ${status})${detailSuffix}`;
+  }
+}
+
+/**
+ * 将浏览器直连 LLM 接口时的常见异常（如 CORS 跨域拦截、超时、用户中止等）
+ * 转换为清晰可读的中文错误提示。
+ */
+export function normalizeLlmError(error: unknown, baseUrl?: string): string {
+  if (error instanceof UserAbortError) {
+    return error.message;
+  }
+
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return '请求已中止或超时取消。';
+  }
+
+  if (error instanceof TypeError) {
+    const msg = error.message.toLowerCase();
+    if (
+      msg.includes('failed to fetch') ||
+      msg.includes('networkerror') ||
+      msg.includes('load failed')
+    ) {
+      return `网络请求失败（可能触发了浏览器 CORS 跨域限制，或地址 ${
+        baseUrl || 'Base URL'
+      } 不可达）。请确认目标接口允许浏览器跨域请求，并检查 Base URL 是否正确。`;
+    }
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return '调用模型接口时发生未知错误，请检查网络或 API 设置。';
+}
+
+/**
+ * 调用 OpenAI 兼容的 /chat/completions 接口，记录输出文本、耗时（ms）与 Token 消耗
+ */
+export async function callChatCompletion(
+  params: ChatCompletionParams
+): Promise<ChatCompletionOutput> {
+  const {
+    baseUrl,
+    apiKey,
+    model,
+    systemPrompt,
+    userInput,
+    temperature,
+    signal,
+    timeoutMs = 60_000,
+  } = params;
+
+  if (signal?.aborted) {
+    throw new UserAbortError();
+  }
+
+  const endpoint = buildChatCompletionsUrl(baseUrl);
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (signal) {
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
+  if (systemPrompt.trim().length > 0) {
+    messages.push({ role: 'system', content: systemPrompt });
+  }
+  messages.push({ role: 'user', content: userInput });
+
+  const startTime = performance.now();
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey.trim()}`,
+      },
+      body: JSON.stringify({
+        model: model.trim(),
+        messages,
+        temperature: typeof temperature === 'number' ? temperature : 0.2,
+        stream: false,
+      }),
+      signal: controller.signal,
+    });
+
+    const latencyMs = Math.max(1, Math.round(performance.now() - startTime));
+
+    if (!response.ok) {
+      let serverMessage = '';
+      try {
+        const errBody = await response.json();
+        serverMessage =
+          errBody?.error?.message ||
+          errBody?.message ||
+          (typeof errBody?.detail === 'string' ? errBody.detail : '');
+      } catch {
+        // 忽略非 JSON 错误响应体
+      }
+      throw new Error(formatHttpStatusError(response.status, serverMessage));
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      data = (await response.json()) as Record<string, unknown>;
+    } catch {
+      throw new Error('接口返回的响应不是合法的 JSON 格式，请检查 Base URL 是否指向正确的 OpenAI 兼容接口。');
+    }
+
+    const choices = data.choices;
+    if (!Array.isArray(choices) || choices.length === 0) {
+      throw new Error('接口响应缺少 choices 字段，非标准 OpenAI Chat Completions 返回结构。');
+    }
+
+    const firstChoice = choices[0] as Record<string, unknown>;
+    const messageObj = firstChoice?.message as Record<string, unknown> | undefined;
+    const rawContent = messageObj?.content;
+
+    let content = '';
+    if (typeof rawContent === 'string') {
+      content = rawContent.trim();
+    } else if (Array.isArray(rawContent)) {
+      content = rawContent
+        .map((part) =>
+          part && typeof part === 'object' && 'text' in part
+            ? String((part as { text?: unknown }).text ?? '')
+            : ''
+        )
+        .join('')
+        .trim();
+    }
+
+    // 解析 usage 中的 Token 消耗（若接口未返回则置为 null，前端显示 '-'）
+    let totalTokens: number | null = null;
+    const usage = data.usage as Record<string, unknown> | undefined;
+    if (usage && typeof usage === 'object') {
+      if (typeof usage.total_tokens === 'number') {
+        totalTokens = usage.total_tokens;
+      } else if (
+        typeof usage.prompt_tokens === 'number' &&
+        typeof usage.completion_tokens === 'number'
+      ) {
+        totalTokens = usage.prompt_tokens + usage.completion_tokens;
+      }
+    }
+
+    return {
+      content,
+      latencyMs,
+      totalTokens,
+    };
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new UserAbortError();
+    }
+    if (timedOut) {
+      throw new Error(`请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应），请稍后点击单条重试。`);
+    }
+    throw new Error(normalizeLlmError(err, baseUrl));
+  } finally {
+    window.clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
