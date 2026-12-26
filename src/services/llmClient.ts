@@ -19,6 +19,8 @@ export interface ChatCompletionParams {
 export interface ChatCompletionOutput {
   content: string;
   latencyMs: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
   totalTokens: number | null;
 }
 
@@ -154,7 +156,10 @@ export async function callChatCompletion(
       body: JSON.stringify({
         model: model.trim(),
         messages,
-        temperature: typeof temperature === 'number' ? temperature : 0.2,
+        temperature:
+          typeof temperature === 'number' && Number.isFinite(temperature)
+            ? temperature
+            : 0.2,
         stream: false,
       }),
       signal: controller.signal,
@@ -207,22 +212,29 @@ export async function callChatCompletion(
     }
 
     // 解析 usage 中的 Token 消耗（若接口未返回则置为 null，前端显示 '-'）
+    let promptTokens: number | null = null;
+    let completionTokens: number | null = null;
     let totalTokens: number | null = null;
     const usage = data.usage as Record<string, unknown> | undefined;
     if (usage && typeof usage === 'object') {
+      if (typeof usage.prompt_tokens === 'number') {
+        promptTokens = usage.prompt_tokens;
+      }
+      if (typeof usage.completion_tokens === 'number') {
+        completionTokens = usage.completion_tokens;
+      }
       if (typeof usage.total_tokens === 'number') {
         totalTokens = usage.total_tokens;
-      } else if (
-        typeof usage.prompt_tokens === 'number' &&
-        typeof usage.completion_tokens === 'number'
-      ) {
-        totalTokens = usage.prompt_tokens + usage.completion_tokens;
+      } else if (promptTokens !== null && completionTokens !== null) {
+        totalTokens = promptTokens + completionTokens;
       }
     }
 
     return {
       content,
       latencyMs,
+      promptTokens,
+      completionTokens,
       totalTokens,
     };
   } catch (err) {
@@ -238,5 +250,58 @@ export async function callChatCompletion(
     if (signal) {
       signal.removeEventListener('abort', onExternalAbort);
     }
+  }
+}
+
+/**
+ * 发起极简探活请求以验证 Base URL、API Key、CORS 跨域连通性及目标模型可用性
+ */
+export async function testApiConnection(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  signal?: AbortSignal;
+}): Promise<
+  | { ok: true; latencyMs: number; replySnippet: string }
+  | { ok: false; error: string }
+> {
+  const { baseUrl, apiKey, model, signal } = params;
+  if (!apiKey.trim()) {
+    return {
+      ok: false,
+      error: '请先填写 API Key 后再点击测试连接。',
+    };
+  }
+  if (!model.trim()) {
+    return {
+      ok: false,
+      error: '请先填写被测模型名称（例如 gpt-4o-mini）。',
+    };
+  }
+
+  try {
+    const res = await callChatCompletion({
+      baseUrl,
+      apiKey,
+      model,
+      systemPrompt: '',
+      userInput: 'Reply with OK',
+      temperature: 0,
+      signal,
+      timeoutMs: 15_000,
+    });
+    return {
+      ok: true,
+      latencyMs: res.latencyMs,
+      replySnippet: res.content.slice(0, 40) || 'OK',
+    };
+  } catch (err) {
+    if (err instanceof UserAbortError) {
+      return { ok: false, error: '连接测试已取消。' };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : '连接测试失败，请检查接口配置。',
+    };
   }
 }

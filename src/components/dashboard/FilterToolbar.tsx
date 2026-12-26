@@ -4,6 +4,7 @@ import {
   Download,
   Filter,
   ListFilter,
+  ShieldAlert,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -32,6 +33,12 @@ export const FilterToolbar: React.FC = () => {
     return {
       all: filterEvalCases(cases, records, 'all', selectedTag).length,
       badcase: filterEvalCases(cases, records, 'badcase', selectedTag).length,
+      assertion_failed: filterEvalCases(
+        cases,
+        records,
+        'assertion_failed',
+        selectedTag
+      ).length,
       b_better: filterEvalCases(cases, records, 'b_better', selectedTag).length,
       b_worse: filterEvalCases(cases, records, 'b_worse', selectedTag).length,
     };
@@ -57,6 +64,13 @@ export const FilterToolbar: React.FC = () => {
       count: counts.badcase,
       icon: <AlertCircle className="h-3.5 w-3.5" />,
       activeClass: 'bg-rose-600 text-white border-rose-600',
+    },
+    {
+      key: 'assertion_failed',
+      label: '断言未通过',
+      count: counts.assertion_failed,
+      icon: <ShieldAlert className="h-3.5 w-3.5" />,
+      activeClass: 'bg-orange-600 text-white border-orange-600',
     },
     {
       key: 'b_better',
@@ -95,9 +109,9 @@ export const FilterToolbar: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-b border-slate-200 bg-white px-5 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-t-xl border-b border-slate-200 bg-white px-4 py-2.5">
       {/* 快捷对比筛选按钮组 */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {filterButtons.map((btn) => {
           const active = quickFilter === btn.key;
           return (
@@ -105,7 +119,7 @@ export const FilterToolbar: React.FC = () => {
               key={btn.key}
               type="button"
               onClick={() => setQuickFilter(btn.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 active
                   ? btn.activeClass
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -114,7 +128,7 @@ export const FilterToolbar: React.FC = () => {
               {btn.icon}
               <span>{btn.label}</span>
               <span
-                className={`ml-0.5 rounded-full px-1.5 py-0.5 font-mono text-[11px] ${
+                className={`ml-0.5 rounded-full px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
                   active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
                 }`}
               >
@@ -126,7 +140,7 @@ export const FilterToolbar: React.FC = () => {
       </div>
 
       {/* Tag 筛选 + CSV 评测报告导出 */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 text-xs text-slate-600">
           <Filter className="h-3.5 w-3.5 text-slate-400" />
           <span>标签：</span>
@@ -159,7 +173,6 @@ export const FilterToolbar: React.FC = () => {
 
         <div className="hidden h-4 w-px bg-slate-200 sm:block" />
 
-        {/* CSV 导出按钮：处于筛选态时同时支持「导出当前筛选」与「全量导出」 */}
         {isFiltered ? (
           <div className="flex items-center gap-1.5">
             <button
@@ -188,7 +201,7 @@ export const FilterToolbar: React.FC = () => {
             disabled={cases.length === 0}
             onClick={handleExportAll}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-            title="导出包含输入、A/B输出、最新校准得分与扣分理由的 CSV 评测报告（带 UTF-8 BOM）"
+            title="导出包含扩展变量、规则断言结果、最新人工校准得分与校准备注的 CSV 报告（带 UTF-8 BOM）"
           >
             <Download className="h-3.5 w-3.5 text-indigo-600" />
             <span>导出 CSV 报告 ({cases.length})</span>
