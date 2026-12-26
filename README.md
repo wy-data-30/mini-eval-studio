@@ -2,7 +2,7 @@
 
 **Mini Eval Studio** 是一个纯前端、零后端部署成本的大模型 Prompt A/B 对比评测与 Badcase 诊断工具。通过 **双版本并发跑测 + LLM-as-a-Judge 自动打分 + 人工校准联动**，将大模型效果评估从“凭感觉肉眼看”转化为“可量化、可复现、可归因”的标准化工作流。
 
-- **在线体验链接**：[👉 点击打开在线 Demo（待替换为 GitHub Pages 地址）](https://your-username.github.io/mini-eval-studio/)
+- **在线体验链接**：[https://wy-data-30.github.io/mini-eval-studio/](https://wy-data-30.github.io/mini-eval-studio/)
 
 ![Mini Eval Studio 主界面预览](./docs/preview.png)
 
