@@ -11,7 +11,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { testApiConnection } from '../../services/llmClient';
+import {
+  DEFAULT_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS,
+  MIN_TIMEOUT_SECONDS,
+  testApiConnection,
+} from '../../services/llmClient';
 import { useEvalStore } from '../../store/useEvalStore';
 import { ApiSettings } from '../../types/eval';
 import { useBodyScrollLock } from '../../utils/useBodyScrollLock';
@@ -33,6 +38,9 @@ export const ApiSettingsModal: React.FC = () => {
   const [concurrencyInput, setConcurrencyInput] = useState<string>(
     String(apiSettings.concurrency)
   );
+  const [timeoutInput, setTimeoutInput] = useState<string>(
+    String(apiSettings.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS)
+  );
   const [showKey, setShowKey] = useState(false);
   const [probe, setProbe] = useState<ProbeState>({ status: 'idle' });
   const probeAbortRef = useRef<AbortController | null>(null);
@@ -43,6 +51,9 @@ export const ApiSettingsModal: React.FC = () => {
     if (isOpen) {
       setDraft(apiSettings);
       setConcurrencyInput(String(apiSettings.concurrency || 3));
+      setTimeoutInput(
+        String(apiSettings.timeoutSeconds || DEFAULT_TIMEOUT_SECONDS)
+      );
       setShowKey(false);
       setProbe({ status: 'idle' });
     } else {
@@ -72,12 +83,26 @@ export const ApiSettingsModal: React.FC = () => {
     return Math.max(1, Math.min(10, parsed));
   };
 
+  const parseSafeTimeoutSeconds = (raw: string): number => {
+    const parsed = parseInt(raw.trim(), 10);
+    if (!Number.isFinite(parsed)) return DEFAULT_TIMEOUT_SECONDS;
+    return Math.max(MIN_TIMEOUT_SECONDS, Math.min(MAX_TIMEOUT_SECONDS, parsed));
+  };
+
   const handleConcurrencyBlur = () => {
     if (!concurrencyInput.trim()) {
       setConcurrencyInput('3');
       return;
     }
     setConcurrencyInput(String(parseSafeConcurrency(concurrencyInput)));
+  };
+
+  const handleTimeoutBlur = () => {
+    if (!timeoutInput.trim()) {
+      setTimeoutInput(String(DEFAULT_TIMEOUT_SECONDS));
+      return;
+    }
+    setTimeoutInput(String(parseSafeTimeoutSeconds(timeoutInput)));
   };
 
   const handleTestConnection = async () => {
@@ -90,6 +115,7 @@ export const ApiSettingsModal: React.FC = () => {
       baseUrl: draft.baseUrl.trim() || 'https://api.openai.com/v1',
       apiKey: draft.apiKey.trim(),
       model: draft.targetModel.trim() || 'gpt-4o-mini',
+      timeoutSeconds: parseSafeTimeoutSeconds(timeoutInput),
       signal: controller.signal,
     });
 
@@ -114,6 +140,7 @@ export const ApiSettingsModal: React.FC = () => {
     e.preventDefault();
     const target = draft.targetModel.trim() || 'gpt-4o-mini';
     const concurrency = parseSafeConcurrency(concurrencyInput);
+    const timeoutSeconds = parseSafeTimeoutSeconds(timeoutInput);
     updateApiSettings({
       baseUrl: draft.baseUrl.trim() || 'https://api.openai.com/v1',
       apiKey: draft.apiKey.trim(),
@@ -121,6 +148,7 @@ export const ApiSettingsModal: React.FC = () => {
       targetModel: target,
       judgeModel: draft.judgeModel.trim(),
       concurrency,
+      timeoutSeconds,
     });
     setSettingsOpen(false);
   };
@@ -133,42 +161,43 @@ export const ApiSettingsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
       onClick={() => setSettingsOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-2xl"
+        className="w-full max-w-lg rounded-lg border border-slate-200/80 bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="api-settings-title"
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 id="api-settings-title" className="text-base font-semibold text-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-3.5">
+          <h2 id="api-settings-title" className="text-sm font-semibold text-slate-900">
             OpenAI 兼容接口设置
           </h2>
           <button
             type="button"
             onClick={() => setSettingsOpen(false)}
-            className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            aria-label="关闭设置弹窗"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-3.5 px-5 py-4">
-          {/* 本地隐私声明 */}
-          <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-900">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-            <div>
-              <p className="font-semibold">隐私安全说明：Key 仅存于本地浏览器</p>
-              <p className="mt-0.5 text-emerald-800/90">
-                当前 API Key 保存在浏览器的{' '}
-                <code className="rounded bg-emerald-100 px-1">
-                  {draft.sessionOnlyKey ? 'sessionStorage（仅当前会话）' : 'localStorage'}
-                </code>{' '}
-                中，由浏览器直接请求您填写的模型接口，绝不经过或上传任何第三方服务器。
-              </p>
+          {/* 本地隐私声明（中性低噪表面，绿色焦点保留给下方探活成功反馈） */}
+          <div className="flex items-start gap-2 rounded-md border border-slate-200/80 bg-slate-50 p-2.5 text-xs text-slate-600">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <div className="leading-relaxed">
+              <span className="font-medium text-slate-800">
+                Key 仅存于本地浏览器：
+              </span>
+              当前保存在{' '}
+              <code className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[11px] text-slate-800">
+                {draft.sessionOnlyKey ? 'sessionStorage' : 'localStorage'}
+              </code>{' '}
+              中，浏览器直连模型接口，不经过任何中转服务器。
             </div>
           </div>
 
@@ -185,21 +214,23 @@ export const ApiSettingsModal: React.FC = () => {
                 setDraft({ ...draft, baseUrl: e.target.value });
                 if (probe.status !== 'idle') setProbe({ status: 'idle' });
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1 text-[11px] leading-4 text-slate-400">
               示例：https://api.openai.com/v1 或 https://api.deepseek.com/v1
             </p>
           </div>
 
           <div className="space-y-2">
-            <div className="mb-1 flex items-center justify-between">
-              <label className="block text-xs font-medium text-slate-700">API Key</label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-medium text-slate-700">
+                API Key
+              </label>
               {draft.apiKey && (
                 <button
                   type="button"
                   onClick={handleClearKey}
-                  className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-700"
+                  className="inline-flex items-center gap-1 text-[11px] leading-4 text-rose-600 hover:text-rose-700"
                 >
                   <Trash2 className="h-3 w-3" />
                   清空已存 Key
@@ -215,7 +246,7 @@ export const ApiSettingsModal: React.FC = () => {
                   setDraft({ ...draft, apiKey: e.target.value });
                   if (probe.status !== 'idle') setProbe({ status: 'idle' });
                 }}
-                className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-9 text-sm font-mono text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-md border border-slate-200 bg-white py-1.5 pl-3 pr-9 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
               <button
                 type="button"
@@ -223,26 +254,26 @@ export const ApiSettingsModal: React.FC = () => {
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 title={showKey ? '隐藏 API Key' : '显示 API Key'}
               >
-                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </button>
             </div>
 
             {/* 仅当前会话保存 Key (sessionStorage) 开关 */}
-            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50/30">
+            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 transition-colors hover:border-slate-300">
               <input
                 type="checkbox"
                 checked={Boolean(draft.sessionOnlyKey)}
                 onChange={(e) =>
                   setDraft({ ...draft, sessionOnlyKey: e.target.checked })
                 }
-                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
               />
               <div>
                 <span className="font-medium text-slate-800">
                   仅当前会话保存 Key（sessionStorage）
                 </span>
-                <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
-                  开启后自动擦除 localStorage 中的 Key，仅在当前浏览器标签页会话内有效，关闭标签页即自动清除。
+                <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
+                  开启后自动擦除 localStorage 中的 Key，关闭浏览器标签页即失效。
                 </p>
               </div>
             </label>
@@ -251,7 +282,7 @@ export const ApiSettingsModal: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                全局默认被测模型（Target Model）
+                全局默认被测模型
               </label>
               <input
                 type="text"
@@ -262,49 +293,72 @@ export const ApiSettingsModal: React.FC = () => {
                   setDraft({ ...draft, targetModel: e.target.value });
                   if (probe.status !== 'idle') setProbe({ status: 'idle' });
                 }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                裁判模型名称（留空默认复用被测模型）
+                裁判模型（留空复用被测模型）
               </label>
               <input
                 type="text"
-                placeholder={`留空则复用 ${draft.targetModel.trim() || 'gpt-4o-mini'}`}
+                placeholder={`默认 ${draft.targetModel.trim() || 'gpt-4o-mini'}`}
                 value={draft.judgeModel}
                 onChange={(e) => setDraft({ ...draft, judgeModel: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              默认并发请求数（1 ~ 10，建议 1 ~ 5）
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="3"
-              value={concurrencyInput}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (/^\d*$/.test(raw)) {
-                  setConcurrencyInput(raw);
-                }
-              }}
-              onBlur={handleConcurrencyBlur}
-              className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                默认并发请求数（1 ~ 10）
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="3"
+                value={concurrencyInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (/^\d*$/.test(raw)) {
+                    setConcurrencyInput(raw);
+                  }
+                }}
+                onBlur={handleConcurrencyBlur}
+                className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                单次请求超时（秒，15 ~ 300）
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder={String(DEFAULT_TIMEOUT_SECONDS)}
+                value={timeoutInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (/^\d*$/.test(raw)) {
+                    setTimeoutInput(raw);
+                  }
+                }}
+                onBlur={handleTimeoutBlur}
+                className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+              />
+            </div>
           </div>
 
           {/* 探活测试结果反馈横幅 */}
           {probe.status === 'success' && (
-            <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
               <div>
                 <span className="font-semibold">连接成功！</span> 模型{' '}
                 <code className="font-mono font-semibold">
@@ -319,9 +373,9 @@ export const ApiSettingsModal: React.FC = () => {
           {probe.status === 'error' && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+              className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
               <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                 <span className="font-semibold">测试连接未通过：</span>
                 {probe.error}
@@ -329,21 +383,21 @@ export const ApiSettingsModal: React.FC = () => {
             </div>
           )}
 
-          {/* CORS 提示 */}
-          <div className="flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-[11px] leading-relaxed text-slate-600">
+          {/* CORS 与推理模型兼容说明 */}
+          <div className="flex items-start gap-2 rounded-md bg-slate-50 p-2.5 text-[11px] leading-4 text-slate-500">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span>
-              提示：由于本工具为纯前端架构，请求由浏览器直接发起，目标接口需支持浏览器跨域（CORS）。主流接口（如
-              OpenAI、DeepSeek、OpenRouter、SiliconFlow 等）均原生支持。
+              目标接口需支持浏览器 CORS；若模型匹配推理模型（o1 / o3 / o4-mini / deepseek-reasoner / qwq），请求体将自动省略{' '}
+              <code className="font-mono text-slate-700">temperature</code>，建议按需调大超时时间。
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
             <button
               type="button"
               disabled={probe.status === 'testing'}
               onClick={() => void handleTestConnection()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {probe.status === 'testing' ? (
                 <>
@@ -352,7 +406,7 @@ export const ApiSettingsModal: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <PlugZap className="h-3.5 w-3.5" />
+                  <PlugZap className="h-3.5 w-3.5 text-slate-500" />
                   <span>测试连接</span>
                 </>
               )}
@@ -362,13 +416,13 @@ export const ApiSettingsModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
               >
                 取消
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-700"
+                className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
               >
                 保存配置
               </button>

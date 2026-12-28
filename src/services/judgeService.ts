@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { ApiSettings, JudgeScore, PromptConfig, TestCase } from '../types/eval';
 import { interpolatePromptTemplate } from '../utils/assertions';
-import { callChatCompletion, UserAbortError } from './llmClient';
+import {
+  callChatCompletion,
+  getEffectiveTimeoutMs,
+  UserAbortError,
+} from './llmClient';
 
 /**
  * 获取实际生效的裁判模型名称：若未单独填写裁判模型，则默认复用被测模型
@@ -309,11 +313,16 @@ const JUDGE_SYSTEM_PROMPT = `你是一名客观、严格的 LLM 评测裁判（L
 function buildJudgeUserMessage(params: {
   testCase: TestCase;
   testedPrompt: PromptConfig;
+  systemPromptSnapshot?: string;
   actualOutput: string;
 }): string {
-  const { testCase, testedPrompt, actualOutput } = params;
+  const { testCase, testedPrompt, systemPromptSnapshot, actualOutput } = params;
+  const rawSystemPrompt =
+    systemPromptSnapshot !== undefined
+      ? systemPromptSnapshot
+      : testedPrompt.systemPrompt;
   const resolvedSystemPrompt = interpolatePromptTemplate(
-    testedPrompt.systemPrompt,
+    rawSystemPrompt,
     testCase
   ).trim();
 
@@ -342,11 +351,19 @@ ${actualOutput || '（空输出）'}
 export async function judgeModelOutput(params: {
   testCase: TestCase;
   testedPrompt: PromptConfig;
+  systemPromptSnapshot?: string;
   actualOutput: string;
   apiSettings: ApiSettings;
   signal?: AbortSignal;
 }): Promise<JudgeScore> {
-  const { testCase, testedPrompt, actualOutput, apiSettings, signal } = params;
+  const {
+    testCase,
+    testedPrompt,
+    systemPromptSnapshot,
+    actualOutput,
+    apiSettings,
+    signal,
+  } = params;
   const judgeModel = getEffectiveJudgeModel(apiSettings);
 
   const completion = await callChatCompletion({
@@ -354,9 +371,15 @@ export async function judgeModelOutput(params: {
     apiKey: apiSettings.apiKey,
     model: judgeModel,
     systemPrompt: JUDGE_SYSTEM_PROMPT,
-    userInput: buildJudgeUserMessage({ testCase, testedPrompt, actualOutput }),
+    userInput: buildJudgeUserMessage({
+      testCase,
+      testedPrompt,
+      systemPromptSnapshot,
+      actualOutput,
+    }),
     temperature: 0,
     signal,
+    timeoutMs: getEffectiveTimeoutMs(apiSettings.timeoutSeconds),
   });
 
   const parsed = parseJudgeJsonOutput(completion.content);

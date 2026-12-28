@@ -33,11 +33,11 @@ export const ConfirmModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
       onClick={closeConfirmDialog}
     >
       <div
-        className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-2xl"
+        className="w-full max-w-md rounded-lg border border-slate-200/80 bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
         role="alertdialog"
         aria-modal="true"
@@ -47,13 +47,13 @@ export const ConfirmModal: React.FC = () => {
         <div className="flex items-start justify-between gap-3 px-5 pt-5">
           <div className="flex items-start gap-3">
             <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${
                 isDanger
-                  ? 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-600/20'
-                  : 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/20'
+                  ? 'border-rose-200 bg-rose-50 text-rose-600'
+                  : 'border-amber-200 bg-amber-50 text-amber-600'
               }`}
             >
-              <AlertTriangle className="h-5 w-5" />
+              <AlertTriangle className="h-4 w-4" />
             </div>
             <div>
               <h3
@@ -74,28 +74,28 @@ export const ConfirmModal: React.FC = () => {
           <button
             type="button"
             onClick={closeConfirmDialog}
-            className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
             aria-label="关闭确认框"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-200/80 px-5 py-3">
           <button
             type="button"
             onClick={closeConfirmDialog}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            className="rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
           >
             取消
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition ${
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium text-white transition-colors ${
               isDanger
                 ? 'bg-rose-600 hover:bg-rose-700'
-                : 'bg-indigo-600 hover:bg-indigo-700'
+                : 'bg-slate-900 hover:bg-slate-800'
             }`}
           >
             {dialog.confirmLabel || '确认执行'}

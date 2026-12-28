@@ -17,6 +17,7 @@ import { isJudgeAbortError, judgeModelOutput } from './judgeService';
 import {
   callChatCompletion,
   ChatCompletionOutput,
+  getEffectiveTimeoutMs,
   UserAbortError,
 } from './llmClient';
 
@@ -25,12 +26,14 @@ export interface EvalTaskItem {
   variant: VariantKey;
   mode?: 'full' | 'judge_only';
   existingOutput?: string;
+  systemPromptSnapshot?: string;
 }
 
 export interface GeneratedPayloadMeta {
   genOutput: ChatCompletionOutput;
   assertionResult: AssertionResult;
   configHash: string;
+  systemPromptSnapshot: string;
   modelUsed: string;
 }
 
@@ -38,7 +41,7 @@ export interface EvalRunnerCallbacks {
   onGenerateStart: (
     caseId: string,
     variant: VariantKey,
-    meta: { configHash: string; modelUsed: string }
+    meta: { configHash: string; modelUsed: string; systemPromptSnapshot: string }
   ) => void;
   onGenerateSuccessAndJudgeStart: (
     caseId: string,
@@ -77,6 +80,7 @@ export async function executeJudgeOnlyTask(options: {
   variant: VariantKey;
   actualOutput: string;
   promptConfig: PromptConfig;
+  systemPromptSnapshot?: string;
   assertionConfig: AssertionConfig;
   apiSettings: ApiSettings;
   signal?: AbortSignal;
@@ -90,6 +94,7 @@ export async function executeJudgeOnlyTask(options: {
     variant,
     actualOutput,
     promptConfig,
+    systemPromptSnapshot,
     assertionConfig,
     apiSettings,
     signal,
@@ -105,6 +110,7 @@ export async function executeJudgeOnlyTask(options: {
     const score = await judgeModelOutput({
       testCase,
       testedPrompt: promptConfig,
+      systemPromptSnapshot,
       actualOutput,
       apiSettings,
       signal,
@@ -155,6 +161,7 @@ export async function executeSingleVariantTask(options: {
   callbacks.onGenerateStart(testCase.id, variant, {
     configHash,
     modelUsed: effectiveModel,
+    systemPromptSnapshot: resolvedSystemPrompt,
   });
 
   let generated: ChatCompletionOutput;
@@ -167,6 +174,7 @@ export async function executeSingleVariantTask(options: {
       userInput: testCase.input,
       temperature: promptConfig.temperature,
       signal,
+      timeoutMs: getEffectiveTimeoutMs(apiSettings.timeoutSeconds),
     });
   } catch (err) {
     const isAborted = err instanceof UserAbortError || Boolean(signal?.aborted);
@@ -182,11 +190,12 @@ export async function executeSingleVariantTask(options: {
     assertionConfig
   );
 
-  // 生成成功，立刻保存输出、断言结果与配置指纹，进入「裁判打分中」状态
+  // 生成成功，立刻保存输出、断言结果、提示词快照与配置指纹，进入「裁判打分中」状态
   callbacks.onGenerateSuccessAndJudgeStart(testCase.id, variant, {
     genOutput: generated,
     assertionResult,
     configHash,
+    systemPromptSnapshot: resolvedSystemPrompt,
     modelUsed: effectiveModel,
   });
 
@@ -200,11 +209,12 @@ export async function executeSingleVariantTask(options: {
     return;
   }
 
-  // 阶段二：调用裁判模型进行 LLM-as-a-Judge 自动打分
+  // 阶段二：调用裁判模型进行 LLM-as-a-Judge 自动打分（使用生成当时生效的快照确保口径一致）
   try {
     const score = await judgeModelOutput({
       testCase,
       testedPrompt: promptConfig,
+      systemPromptSnapshot: resolvedSystemPrompt,
       actualOutput: generated.content,
       apiSettings,
       signal,
@@ -266,6 +276,7 @@ export async function runConcurrentBatchEval(options: {
           variant: task.variant,
           actualOutput: task.existingOutput ?? '',
           promptConfig,
+          systemPromptSnapshot: task.systemPromptSnapshot,
           assertionConfig,
           apiSettings,
           signal,

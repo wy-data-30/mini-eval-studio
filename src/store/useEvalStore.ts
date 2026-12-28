@@ -16,6 +16,11 @@ import {
   runConcurrentBatchEval,
 } from '../services/evalRunner';
 import {
+  DEFAULT_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS,
+  MIN_TIMEOUT_SECONDS,
+} from '../services/llmClient';
+import {
   clearSessionApiKey,
   createThrottledLocalStorage,
   readSessionApiKey,
@@ -128,6 +133,7 @@ const DEFAULT_API_SETTINGS: ApiSettings = {
   targetModel: 'gpt-4o-mini',
   judgeModel: 'gpt-4o-mini',
   concurrency: 3,
+  timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
 };
 
 const INITIAL_BATCH_RUN: BatchRunState = {
@@ -162,6 +168,7 @@ function createIdleVariantResult(): VariantEvalResult {
     calibrationNote: undefined,
     assertionResult: null,
     configHash: undefined,
+    systemPromptSnapshot: undefined,
     modelUsed: undefined,
     errorMessage: undefined,
   };
@@ -279,6 +286,8 @@ function sanitizePersistedVariant(
       : undefined;
   const isCalibrated = Boolean(v.isCalibrated && score);
   const configHash = typeof v.configHash === 'string' ? v.configHash : undefined;
+  const systemPromptSnapshot =
+    typeof v.systemPromptSnapshot === 'string' ? v.systemPromptSnapshot : undefined;
   const modelUsed = typeof v.modelUsed === 'string' ? v.modelUsed : undefined;
   const errorMessage =
     typeof v.errorMessage === 'string' ? v.errorMessage : undefined;
@@ -288,6 +297,7 @@ function sanitizePersistedVariant(
       ...createIdleVariantResult(),
       status: 'cancelled',
       configHash,
+      systemPromptSnapshot,
       modelUsed,
       errorMessage: '上次生成因页面刷新中断，可点击继续运行',
     };
@@ -307,6 +317,7 @@ function sanitizePersistedVariant(
       calibrationNote: undefined,
       assertionResult: evaluateAssertions(output, assertionConfig),
       configHash,
+      systemPromptSnapshot,
       modelUsed,
       errorMessage: '上次裁判打分因页面刷新中断，模型输出已保留，可点击「重试打分」',
     };
@@ -332,6 +343,7 @@ function sanitizePersistedVariant(
     calibrationNote,
     assertionResult,
     configHash,
+    systemPromptSnapshot,
     modelUsed,
     errorMessage,
   };
@@ -411,6 +423,13 @@ function sanitizeApiSettings(raw: unknown): ApiSettings {
     typeof a.concurrency === 'number' && Number.isFinite(a.concurrency)
       ? Math.max(1, Math.min(10, Math.round(a.concurrency)))
       : DEFAULT_API_SETTINGS.concurrency;
+  const timeoutSeconds =
+    typeof a.timeoutSeconds === 'number' && Number.isFinite(a.timeoutSeconds)
+      ? Math.max(
+          MIN_TIMEOUT_SECONDS,
+          Math.min(MAX_TIMEOUT_SECONDS, Math.round(a.timeoutSeconds))
+        )
+      : DEFAULT_API_SETTINGS.timeoutSeconds;
 
   return {
     baseUrl:
@@ -425,6 +444,7 @@ function sanitizeApiSettings(raw: unknown): ApiSettings {
         : DEFAULT_API_SETTINGS.targetModel,
     judgeModel: typeof a.judgeModel === 'string' ? a.judgeModel.trim() : '',
     concurrency,
+    timeoutSeconds,
   };
 }
 
@@ -556,12 +576,19 @@ export const useEvalStore = create<EvalStoreState>()(
                 ...createIdleVariantResult(),
                 status: 'running',
                 configHash: meta.configHash,
+                systemPromptSnapshot: meta.systemPromptSnapshot,
                 modelUsed: meta.modelUsed,
               })
             );
           },
           onGenerateSuccessAndJudgeStart: (caseId, variant, payload) => {
-            const { genOutput, assertionResult, configHash, modelUsed } = payload;
+            const {
+              genOutput,
+              assertionResult,
+              configHash,
+              systemPromptSnapshot,
+              modelUsed,
+            } = payload;
             updateVariantRecord(
               caseId,
               variant,
@@ -580,6 +607,7 @@ export const useEvalStore = create<EvalStoreState>()(
                 calibrationNote: undefined,
                 assertionResult,
                 configHash,
+                systemPromptSnapshot,
                 modelUsed,
                 errorMessage: undefined,
               })
@@ -597,6 +625,7 @@ export const useEvalStore = create<EvalStoreState>()(
                       ...createIdleVariantResult(),
                       status: 'cancelled',
                       configHash: prev.configHash,
+                      systemPromptSnapshot: prev.systemPromptSnapshot,
                       modelUsed: prev.modelUsed,
                       errorMessage: '生成阶段已手动停止，可点击重试或补跑继续',
                     }
@@ -604,6 +633,7 @@ export const useEvalStore = create<EvalStoreState>()(
                       ...createIdleVariantResult(),
                       status: 'run_error',
                       configHash: prev.configHash,
+                      systemPromptSnapshot: prev.systemPromptSnapshot,
                       modelUsed: prev.modelUsed,
                       errorMessage,
                     }
@@ -891,6 +921,7 @@ export const useEvalStore = create<EvalStoreState>()(
                     variant,
                     mode: 'judge_only',
                     existingOutput: vRec.output,
+                    systemPromptSnapshot: vRec.systemPromptSnapshot,
                   });
                 } else {
                   tasks.push({ testCase, variant, mode: 'full' });
@@ -904,6 +935,7 @@ export const useEvalStore = create<EvalStoreState>()(
                   variant,
                   mode: 'judge_only',
                   existingOutput: vRec.output,
+                  systemPromptSnapshot: vRec.systemPromptSnapshot,
                 });
               }
             }
@@ -1042,6 +1074,7 @@ export const useEvalStore = create<EvalStoreState>()(
               variant,
               actualOutput: existingVariant.output,
               promptConfig,
+              systemPromptSnapshot: existingVariant.systemPromptSnapshot,
               assertionConfig,
               apiSettings,
               signal: controller.signal,
@@ -1192,7 +1225,7 @@ export const useEvalStore = create<EvalStoreState>()(
     },
     {
       name: 'mini-eval-studio-storage-v1',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => throttledLocal.storage),
       partialize: (state) => ({
         datasetName: state.datasetName,
@@ -1215,8 +1248,8 @@ export const useEvalStore = create<EvalStoreState>()(
           return persistedState as EvalStoreState;
         }
         const p = persistedState as Record<string, unknown>;
-        if (version < 2 && p.isDemoMode !== false) {
-          // 从 v0/v1 升级且处于默认 Demo 模式时，自动加载包含规则断言、变量插值与人机校准样本的 v2 完整内置 Demo，仅保留用户已配好的 API 设置
+        if (version < 3 && p.isDemoMode !== false) {
+          // 从旧版本升级且处于默认 Demo 模式时，自动补齐含 systemPromptSnapshot 的完整内置 Demo，保留用户已配好的 API 设置
           return {
             datasetName: DEMO_DATASET_NAME,
             isDemoMode: true,

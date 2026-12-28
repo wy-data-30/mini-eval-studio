@@ -83,6 +83,8 @@ export interface VariantEvalResult {
   assertionResult?: AssertionResult | null;
   /** 产出该条结果时的 Prompt + 模型配置指纹，用于检测「配置已变更」 */
   configHash?: string;
+  /** 生成该条输出当时实际生效（含变量插值后）的系统提示词快照，供 retryJudgeOnly 原口径重判 */
+  systemPromptSnapshot?: string;
   /** 实际请求使用的模型名快照 */
   modelUsed?: string;
   errorMessage?: string;
@@ -101,6 +103,8 @@ export interface ApiSettings {
   targetModel: string;
   judgeModel: string;
   concurrency: number;
+  /** 单次模型/裁判请求超时时间（秒，15 ~ 300，默认 60） */
+  timeoutSeconds: number;
 }
 
 export interface BatchRunState {

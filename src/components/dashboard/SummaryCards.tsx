@@ -3,8 +3,8 @@ import {
   AlertTriangle,
   Award,
   Clock,
+  Info,
   Scale,
-  ShieldCheck,
 } from 'lucide-react';
 import { useEvalStore } from '../../store/useEvalStore';
 import { getEffectiveVariantModel } from '../../utils/assertions';
@@ -26,19 +26,13 @@ function renderDeltaBadge(
   options: {
     digits?: number;
     suffix?: string;
-    prefix?: string;
     lowerIsBetter?: boolean;
   } = {}
 ) {
-  const {
-    digits = 2,
-    suffix = '',
-    prefix = 'B vs A: ',
-    lowerIsBetter = false,
-  } = options;
+  const { digits = 2, suffix = '', lowerIsBetter = false } = options;
   if (diff === null) {
     return (
-      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 text-slate-500">
         --
       </span>
     );
@@ -47,7 +41,7 @@ function renderDeltaBadge(
   const isZero = Math.abs(diff) < 1e-6;
   if (isZero) {
     return (
-      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-600">
+      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 tabular-nums text-slate-600">
         0{suffix} 持平
       </span>
     );
@@ -62,13 +56,12 @@ function renderDeltaBadge(
 
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+      className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-4 tabular-nums ${
         isPositiveGood
-          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
-          : 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20'
+          ? 'bg-emerald-50 text-emerald-700'
+          : 'bg-rose-50 text-rose-700'
       }`}
     >
-      {prefix}
       {formatted}
     </span>
   );
@@ -117,98 +110,76 @@ export const SummaryCards: React.FC = () => {
     judgeAlignment.mae === null
       ? { label: '待抽检校准', cls: 'bg-slate-100 text-slate-600' }
       : judgeAlignment.mae <= 0.5
-      ? {
-          label: '对齐良好 (MAE≤0.5)',
-          cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20',
-        }
+      ? { label: '对齐良好', cls: 'bg-emerald-50 text-emerald-700' }
       : judgeAlignment.mae <= 1.0
-      ? {
-          label: '存在偏差',
-          cls: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20',
-        }
-      : {
-          label: '偏离较大',
-          cls: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20',
-        };
+      ? { label: '存在偏差', cls: 'bg-amber-50 text-amber-800' }
+      : { label: '偏离较大', cls: 'bg-rose-50 text-rose-700' };
+
+  const billingCaption =
+    modelA === modelB ? modelA : `${modelA} vs ${modelB}`;
 
   return (
-    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {/* 卡片 1：综合均分、胜负平分布条 & 三维细分 */}
-      <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+    <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 卡片 1：综合质量 & 胜负分布 */}
+      <div className="flex flex-col justify-between rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
         <div>
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
-                <Award className="h-3.5 w-3.5" />
-              </div>
-              <h3 className="text-xs font-semibold text-slate-800">
-                综合质量 & 胜负分布
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Award className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <h3 className="truncate text-xs font-medium text-slate-600">
+                综合质量 & 胜负
               </h3>
             </div>
-            {renderDeltaBadge(diff.overallAvg, {
-              digits: 2,
-              suffix: ' 分',
-              prefix: '',
-            })}
+            {renderDeltaBadge(diff.overallAvg, { digits: 2, suffix: ' 分' })}
           </div>
 
-          {/* A vs B 总分并排 */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
-              <div className="text-[11px] font-medium text-slate-500">Prompt A</div>
-              <div className="mt-0.5 flex items-baseline gap-1 tabular-nums">
-                <span className="font-mono text-lg font-bold text-slate-800">
+          {/* A vs B 主指标 */}
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-[11px] leading-4 text-slate-400">Prompt A</div>
+              <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                <span className="text-xl font-semibold tracking-tight text-slate-700">
                   {formatNum(a.overallAvg)}
                 </span>
-                <span className="text-[10px] text-slate-400">/ 5</span>
+                <span className="text-[11px] leading-4 text-slate-400">/5</span>
               </div>
             </div>
 
-            <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/40 px-2.5 py-1.5">
-              <div className="text-[11px] font-medium text-indigo-700">Prompt B</div>
-              <div className="mt-0.5 flex items-baseline gap-1 tabular-nums">
-                <span className="font-mono text-lg font-bold text-indigo-700">
+            <div>
+              <div className="text-[11px] leading-4 text-slate-500">Prompt B</div>
+              <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                <span className="text-xl font-semibold tracking-tight text-slate-900">
                   {formatNum(b.overallAvg)}
                 </span>
-                <span className="text-[10px] text-indigo-400">/ 5</span>
+                <span className="text-[11px] leading-4 text-slate-400">/5</span>
               </div>
             </div>
           </div>
 
-          {/* B胜 / 持平 / B负 胜率分段分布条 */}
-          <div className="mt-2.5">
-            <div className="mb-1 flex items-center justify-between font-mono text-[11px] tabular-nums">
-              <span className="font-semibold text-emerald-700">
-                B胜 {h2h.bWinCount}
-              </span>
-              <span className="text-slate-500">持平 {h2h.tieCount}</span>
-              <span className="font-semibold text-amber-700">
-                B负 {h2h.bLossCount}
-              </span>
+          {/* B胜 / 持平 / B负 紧凑进度条（语义色统一：emerald=B胜，slate=持平，rose=B负） */}
+          <div className="mt-2">
+            <div className="mb-1 flex items-center justify-between font-mono text-[11px] leading-4 tabular-nums">
+              <span className="font-medium text-emerald-700">B胜 {h2h.bWinCount}</span>
+              <span className="text-slate-400">持平 {h2h.tieCount}</span>
+              <span className="font-medium text-rose-600">B负 {h2h.bLossCount}</span>
             </div>
-            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="flex h-1 w-full overflow-hidden rounded-full bg-slate-100">
               {h2h.comparedCount > 0 && (
                 <>
                   <div
                     className="bg-emerald-500 transition-all"
                     style={{ width: `${h2h.bWinRate ?? 0}%` }}
-                    title={`B 优于 A: ${h2h.bWinCount} 条 (${(
-                      h2h.bWinRate ?? 0
-                    ).toFixed(0)}%)`}
+                    title={`B 优于 A: ${h2h.bWinCount} 条 (${(h2h.bWinRate ?? 0).toFixed(0)}%)`}
                   />
                   <div
                     className="bg-slate-300 transition-all"
                     style={{ width: `${h2h.tieRate ?? 0}%` }}
-                    title={`B 与 A 持平: ${h2h.tieCount} 条 (${(
-                      h2h.tieRate ?? 0
-                    ).toFixed(0)}%)`}
+                    title={`B 与 A 持平: ${h2h.tieCount} 条 (${(h2h.tieRate ?? 0).toFixed(0)}%)`}
                   />
                   <div
-                    className="bg-amber-500 transition-all"
+                    className="bg-rose-500 transition-all"
                     style={{ width: `${h2h.bLossRate ?? 0}%` }}
-                    title={`B 劣于 A: ${h2h.bLossCount} 条 (${(
-                      h2h.bLossRate ?? 0
-                    ).toFixed(0)}%)`}
+                    title={`B 劣于 A: ${h2h.bLossCount} 条 (${(h2h.bLossRate ?? 0).toFixed(0)}%)`}
                   />
                 </>
               )}
@@ -216,8 +187,8 @@ export const SummaryCards: React.FC = () => {
           </div>
         </div>
 
-        {/* 三维度紧凑对比 */}
-        <div className="mt-2.5 space-y-1 border-t border-slate-100 pt-2">
+        {/* 三维度紧凑细分 */}
+        <div className="mt-2 space-y-0.5 border-t border-slate-100 pt-1.5">
           {dimensions.map((dim) => {
             const d = dim.delta;
             const dText =
@@ -235,16 +206,16 @@ export const SummaryCards: React.FC = () => {
             return (
               <div
                 key={dim.label}
-                className="flex items-center justify-between text-[11px]"
+                className="flex items-center justify-between text-[11px] leading-4"
               >
                 <span className="text-slate-500">{dim.label}</span>
-                <div className="flex items-center gap-2 font-mono tabular-nums">
-                  <span className="text-slate-600">{formatNum(dim.valA)}</span>
+                <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                  <span className="text-slate-500">{formatNum(dim.valA)}</span>
                   <span className="text-slate-300">→</span>
-                  <span className="font-semibold text-indigo-700">
+                  <span className="font-medium text-slate-900">
                     {formatNum(dim.valB)}
                   </span>
-                  <span className={`w-11 text-right font-semibold ${dCls}`}>
+                  <span className={`w-10 text-right font-medium ${dCls}`}>
                     {dText}
                   </span>
                 </div>
@@ -254,257 +225,256 @@ export const SummaryCards: React.FC = () => {
         </div>
       </div>
 
-      {/* 卡片 2：Badcase 率 & 前置确定性规则断言通过率 */}
-      <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      {/* 卡片 2：Badcase & 规则断言 */}
+      <div className="flex flex-col justify-between rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
         <div>
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-rose-50 text-rose-600">
-                <AlertTriangle className="h-3.5 w-3.5" />
-              </div>
-              <h3 className="text-xs font-semibold text-slate-800">
-                Badcase & 规则断言
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <h3 className="truncate text-xs font-medium text-slate-600">
+                Badcase & 断言
               </h3>
+              <span
+                title="Badcase：任一维度 ≤ 2 分；硬规则断言：本地确定性格式/正则校验"
+                className="shrink-0 text-slate-300 hover:text-slate-500"
+              >
+                <Info className="h-3 w-3" />
+              </span>
             </div>
             {renderDeltaBadge(diff.badcaseRate, {
               digits: 1,
               suffix: '%',
-              prefix: '',
               lowerIsBetter: true,
             })}
           </div>
 
-          {/* Badcase Rate A vs B */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[11px] text-slate-500">
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center gap-1 text-[11px] leading-4 text-slate-400">
                 <span>A Badcase</span>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono tabular-nums">
                   {a.badcaseCount}/{a.scoredCount}
                 </span>
               </div>
-              <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-800">
+              <div className="font-mono text-xl font-semibold tracking-tight tabular-nums text-slate-700">
                 {a.badcaseRate !== null ? `${a.badcaseRate.toFixed(1)}%` : '--'}
               </div>
             </div>
 
-            <div className="rounded-lg bg-indigo-50/40 px-2.5 py-1.5">
-              <div className="flex items-center justify-between text-[11px] text-indigo-700">
+            <div>
+              <div className="flex items-center gap-1 text-[11px] leading-4 text-slate-500">
                 <span>B Badcase</span>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono tabular-nums">
                   {b.badcaseCount}/{b.scoredCount}
                 </span>
               </div>
-              <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-indigo-700">
+              <div className="font-mono text-xl font-semibold tracking-tight tabular-nums text-slate-900">
                 {b.badcaseRate !== null ? `${b.badcaseRate.toFixed(1)}%` : '--'}
               </div>
             </div>
           </div>
-
-          {/* 硬规则断言通过率对比 */}
-          <div className="mt-2.5 rounded-lg border border-slate-100 bg-slate-50/60 px-2.5 py-2">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="inline-flex items-center gap-1 font-medium text-slate-700">
-                <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                硬规则断言通过率
-              </span>
-              {diff.assertionPassRate !== null && (
-                <span
-                  className={`font-mono font-semibold tabular-nums ${
-                    diff.assertionPassRate > 0
-                      ? 'text-emerald-600'
-                      : diff.assertionPassRate < 0
-                      ? 'text-rose-600'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {diff.assertionPassRate > 0 ? '+' : ''}
-                  {diff.assertionPassRate.toFixed(0)}%
-                </span>
-              )}
-            </div>
-
-            <div className="mt-1.5 flex items-center justify-between font-mono text-xs tabular-nums">
-              <span className="text-slate-600">
-                A:{' '}
-                <strong
-                  className={
-                    a.assertionPassRate !== null && a.assertionPassRate < 100
-                      ? 'text-rose-600'
-                      : 'text-slate-800'
-                  }
-                >
-                  {a.assertionPassRate !== null
-                    ? `${a.assertionPassRate.toFixed(0)}% (${a.assertionPassedCount}/${a.assertionEvaluatedCount})`
-                    : '未启用'}
-                </strong>
-              </span>
-              <span className="text-indigo-700">
-                B:{' '}
-                <strong>
-                  {b.assertionPassRate !== null
-                    ? `${b.assertionPassRate.toFixed(0)}% (${b.assertionPassedCount}/${b.assertionEvaluatedCount})`
-                    : '未启用'}
-                </strong>
-              </span>
-            </div>
-          </div>
         </div>
 
-        <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">
-          Badcase：任一维度≤2分；断言：确定性硬规则
-        </p>
+        {/* 硬规则断言通过率（独立行防大样本数碰撞换行） */}
+        <div className="mt-2 space-y-1 border-t border-slate-100 pt-1.5 text-[11px] leading-4">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">硬规则断言通过率</span>
+            {diff.assertionPassRate !== null && (
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  diff.assertionPassRate > 0
+                    ? 'text-emerald-600'
+                    : diff.assertionPassRate < 0
+                    ? 'text-rose-600'
+                    : 'text-slate-400'
+                }`}
+              >
+                {diff.assertionPassRate > 0 ? '+' : ''}
+                {diff.assertionPassRate.toFixed(0)}%
+              </span>
+            )}
+          </div>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span className="text-slate-500">
+              A{' '}
+              <strong
+                className={
+                  a.assertionPassRate !== null && a.assertionPassRate < 100
+                    ? 'font-semibold text-amber-700'
+                    : 'font-medium text-slate-800'
+                }
+              >
+                {a.assertionPassRate !== null
+                  ? `${a.assertionPassRate.toFixed(0)}% (${a.assertionPassedCount}/${a.assertionEvaluatedCount})`
+                  : '未启用'}
+              </strong>
+            </span>
+            <span className="text-slate-500">
+              B{' '}
+              <strong
+                className={
+                  b.assertionPassRate !== null && b.assertionPassRate < 100
+                    ? 'font-semibold text-amber-700'
+                    : 'font-semibold text-slate-900'
+                }
+              >
+                {b.assertionPassRate !== null
+                  ? `${b.assertionPassRate.toFixed(0)}% (${b.assertionPassedCount}/${b.assertionEvaluatedCount})`
+                  : '未启用'}
+              </strong>
+            </span>
+          </div>
+        </div>
       </div>
 
-      {/* 卡片 3：P50/P95 分位延迟 & 总 Token / 千次预估成本 */}
-      <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      {/* 卡片 3：分位延迟 & 预估成本 */}
+      <div className="flex flex-col justify-between rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
         <div>
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-50 text-sky-600">
-                <Clock className="h-3.5 w-3.5" />
-              </div>
-              <h3 className="text-xs font-semibold text-slate-800">
-                分位延迟 & 预估成本
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <h3 className="truncate text-xs font-medium text-slate-600">
+                分位延迟 & 成本
               </h3>
+              <span
+                title={`模型计费口径：${billingCaption}`}
+                className="shrink-0 text-slate-300 hover:text-slate-500"
+              >
+                <Info className="h-3 w-3" />
+              </span>
             </div>
             {renderDeltaBadge(diff.avgLatencyMs, {
               digits: 0,
               suffix: 'ms',
-              prefix: '',
               lowerIsBetter: true,
             })}
           </div>
 
-          {/* P50 / P95 延迟对比 */}
-          <div className="mt-2.5 space-y-1.5 font-mono text-xs tabular-nums">
-            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5">
-              <span className="font-sans text-[11px] font-medium text-slate-500">
-                A 耗时
-              </span>
-              <div className="text-right">
-                <span className="font-bold text-slate-800">
-                  P50 {a.p50LatencyMs ?? '--'}ms
+          <div className="mt-2 grid grid-cols-2 gap-3 font-mono tabular-nums">
+            <div>
+              <div className="font-sans text-[11px] leading-4 text-slate-400">
+                A P50 耗时
+              </div>
+              <div className="text-xl font-semibold tracking-tight text-slate-700">
+                {a.p50LatencyMs !== null ? `${a.p50LatencyMs}` : '--'}
+                <span className="ml-0.5 text-[11px] font-normal text-slate-400">
+                  ms
                 </span>
-                <span className="ml-1.5 text-[11px] text-slate-500">
-                  P95 {a.p95LatencyMs ?? '--'}ms
-                </span>
+              </div>
+              <div className="text-[11px] leading-4 text-slate-400">
+                P95 {a.p95LatencyMs ?? '--'}ms
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg bg-indigo-50/40 px-2.5 py-1.5">
-              <span className="font-sans text-[11px] font-medium text-indigo-700">
-                B 耗时
-              </span>
-              <div className="text-right">
-                <span className="font-bold text-indigo-700">
-                  P50 {b.p50LatencyMs ?? '--'}ms
-                </span>
-                <span className="ml-1.5 text-[11px] text-indigo-500">
-                  P95 {b.p95LatencyMs ?? '--'}ms
+            <div>
+              <div className="font-sans text-[11px] leading-4 text-slate-500">
+                B P50 耗时
+              </div>
+              <div className="text-xl font-semibold tracking-tight text-slate-900">
+                {b.p50LatencyMs !== null ? `${b.p50LatencyMs}` : '--'}
+                <span className="ml-0.5 text-[11px] font-normal text-slate-400">
+                  ms
                 </span>
               </div>
-            </div>
-          </div>
-
-          {/* 总 Token & 千次调用预估成本对比 */}
-          <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">总 Token 消耗</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                A: <strong>{a.totalTokensSum ?? '--'}</strong> · B:{' '}
-                <strong className="text-indigo-700">
-                  {b.totalTokensSum ?? '--'}
-                </strong>
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">千次调用成本</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                A: <strong>{formatUsdPer1k(a.estCostPer1kCallsUsd)}</strong> · B:{' '}
-                <strong className="text-indigo-700">
-                  {formatUsdPer1k(b.estCostPer1kCallsUsd)}
-                </strong>
-              </span>
+              <div className="text-[11px] leading-4 text-slate-500">
+                P95 {b.p95LatencyMs ?? '--'}ms
+              </div>
             </div>
           </div>
         </div>
 
-        <p className="mt-2 border-t border-slate-100 pt-1.5 truncate text-[11px] text-slate-400">
-          模型计费口径：{modelA === modelB ? modelA : `${modelA} vs ${modelB}`}
-        </p>
+        <div className="mt-2 space-y-0.5 border-t border-slate-100 pt-1.5 text-[11px] leading-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="shrink-0 text-slate-500">总 Token</span>
+            <span className="truncate font-mono tabular-nums text-slate-600">
+              {a.totalTokensSum ?? '--'} →{' '}
+              <strong className="font-semibold text-slate-900">
+                {b.totalTokensSum ?? '--'}
+              </strong>
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="shrink-0 text-slate-500">千次成本</span>
+            <span className="truncate font-mono tabular-nums text-slate-600">
+              {formatUsdPer1k(a.estCostPer1kCallsUsd)} →{' '}
+              <strong className="font-semibold text-slate-900">
+                {formatUsdPer1k(b.estCostPer1kCallsUsd)}
+              </strong>
+            </span>
+          </div>
+        </div>
       </div>
 
-      {/* 卡片 4：人机对齐度（Judge-Human Alignment & MAE） */}
-      <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      {/* 卡片 4：人机对齐度 */}
+      <div className="flex flex-col justify-between rounded-lg border border-slate-200/80 bg-white px-3.5 py-2.5">
         <div>
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-50 text-amber-600">
-                <Scale className="h-3.5 w-3.5" />
-              </div>
-              <h3 className="text-xs font-semibold text-slate-800">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Scale className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <h3 className="truncate text-xs font-medium text-slate-600">
                 人机对齐度
               </h3>
+              <span
+                title="量化 LLM 裁判可信度：一致率越高、MAE ≤ 0.5 分代表裁判与人工标准对齐良好"
+                className="shrink-0 text-slate-300 hover:text-slate-500"
+              >
+                <Info className="h-3 w-3" />
+              </span>
             </div>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${alignmentGrade.cls}`}
+              className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 ${alignmentGrade.cls}`}
             >
               {alignmentGrade.label}
             </span>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-2">
-              <div className="text-[11px] font-medium text-slate-500">
+          <div className="mt-2 grid grid-cols-2 gap-3 font-mono tabular-nums">
+            <div>
+              <div className="font-sans text-[11px] leading-4 text-slate-400">
                 人机一致率
               </div>
-              <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-800">
+              <div className="text-xl font-semibold tracking-tight text-slate-900">
                 {judgeAlignment.exactAgreementRate !== null
                   ? `${judgeAlignment.exactAgreementRate.toFixed(1)}%`
                   : '--'}
               </div>
             </div>
 
-            <div className="rounded-lg border border-amber-200/70 bg-amber-50/40 px-2.5 py-2">
-              <div className="text-[11px] font-medium text-amber-800">
+            <div>
+              <div className="font-sans text-[11px] leading-4 text-slate-500">
                 平均偏差 MAE
               </div>
-              <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
-                <span className="text-lg font-bold text-amber-800">
+              <div className="flex items-baseline gap-0.5">
+                <span className="text-xl font-semibold tracking-tight text-slate-900">
                   {judgeAlignment.mae !== null
                     ? judgeAlignment.mae.toFixed(2)
                     : '--'}
                 </span>
                 {judgeAlignment.mae !== null && (
-                  <span className="text-[10px] text-amber-600">分</span>
+                  <span className="font-sans text-[11px] text-slate-400">分</span>
                 )}
               </div>
             </div>
           </div>
-
-          <div className="mt-2.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] leading-snug text-slate-600">
-            {judgeAlignment.calibratedSampleCount > 0 ? (
-              <>
-                已抽检校准{' '}
-                <strong className="font-mono text-slate-900">
-                  {judgeAlignment.calibratedSampleCount}
-                </strong>{' '}
-                条样本（比对{' '}
-                <strong className="font-mono text-slate-900">
-                  {judgeAlignment.comparedDimensionCount}
-                </strong>{' '}
-                项维度得分）
-              </>
-            ) : (
-              '在列表胶囊或抽屉内改分后，自动核算 AI 裁判与人工评估偏差'
-            )}
-          </div>
         </div>
 
-        <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">
-          量化 LLM 裁判可信度（一致率越高、MAE 越低越准）
-        </p>
+        <div className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] leading-4 text-slate-500">
+          {judgeAlignment.calibratedSampleCount > 0 ? (
+            <>
+              已抽检校准{' '}
+              <strong className="font-mono font-semibold text-slate-800">
+                {judgeAlignment.calibratedSampleCount}
+              </strong>{' '}
+              条样本 · 比对{' '}
+              <strong className="font-mono font-semibold text-slate-800">
+                {judgeAlignment.comparedDimensionCount}
+              </strong>{' '}
+              项维度
+            </>
+          ) : (
+            '点击列表胶囊或抽屉改分后，自动核算 AI 裁判偏差'
+          )}
+        </div>
       </div>
     </section>
   );

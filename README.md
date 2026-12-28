@@ -1,86 +1,116 @@
-# Mini Eval Studio · 轻量级 LLM 评测与 Badcase 诊断台
+# Mini Eval Studio
 
-**Mini Eval Studio** 是一个纯前端、零后端部署成本的大模型 **Prompt / 跨模型 A/B 对比评测与 Badcase 诊断工作台**。通过 **动态变量模板插值 + 前置确定性规则断言 + LLM-as-a-Judge 自动打分 + 人机对齐度（MAE）校准闭环**，将大模型效果评估从“凭感觉肉眼看”转化为“可量化、可复现、可归因、可算账”的专业工程工作流。
+纯前端、零后端部署的轻量级 **LLM Prompt / 跨模型 A/B 对比评测与 Badcase 诊断台**。将提示词迭代从“人工肉眼抽看”收敛为 **硬规则断言 + LLM-as-a-Judge + 人机对齐度（MAE）校准** 的可量化闭环。
 
-- **在线体验链接**：[https://wy-data-30.github.io/mini-eval-studio/](https://wy-data-30.github.io/mini-eval-studio/)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0f172a?style=flat-square)](https://wy-data-30.github.io/mini-eval-studio/)
+[![React](https://img.shields.io/badge/React-18-1e293b?style=flat-square&logo=react&logoColor=61dafb)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-1e293b?style=flat-square&logo=typescript&logoColor=3178c6)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-1e293b?style=flat-square&logo=vite&logoColor=646cff)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-1e293b?style=flat-square&logo=tailwindcss&logoColor=38bdf8)](https://tailwindcss.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-059669?style=flat-square)](./LICENSE)
 
-![Mini Eval Studio 主界面预览](./docs/preview.png)
-
----
-
-## ✨ 免 Key 在线体验说明
-
-项目内置开箱即用的 **「无 API Key 默认完整体验模式」**：
-
-1. **零配置首屏直出看板**：首次打开自动加载 **电商数仓自然语言转 SQL（Text-to-SQL）** 评测集（10 条典型与边界用例，含 `{{dialect}}`、`{{biz_domain}}` 扩展变量列）、默认开启的「禁止 Markdown 代码块」前置规则断言，以及预置的 2 条人工复核校准样本。
-2. **全链路专业评测交互**：无需填写任何 API Key，即可在 `1440×900` 首屏直接体验 **质量-延迟-成本决策看板**、**人机一致率 & MAE 实时联动**、**硬规则断言拦截筛选**、**高密度色阶胶囊浮层改分**、**三段对齐词/行级 Diff 诊断抽屉**及 **防公式注入 CSV 报告导出**。
-3. **本地隐私与会话级安全**：支持将 API Key 选择性保存在当前标签页 `sessionStorage`（关闭标签页即销毁，自动擦除 `localStorage` 明文记录），所有请求由浏览器直连目标模型接口，绝不经过任何第三方服务器。
+- **在线体验（免 API Key 开箱可用）**：[https://wy-data-30.github.io/mini-eval-studio/](https://wy-data-30.github.io/mini-eval-studio/)
+- **示例评测集下载**：[`examples/text_to_sql_sample.csv`](./examples/text_to_sql_sample.csv)（UTF-8 BOM，含 5 条标准用例及 `dialect`、`biz_domain` 扩展变量列）
 
 ---
 
-## 🧩 核心功能清单
+## 界面预览
 
-- **评测集导入、编码兼容与动态变量管理**
-  - 支持 `.csv` / `.json` 拖拽或点击上传，自动兼容 `UTF-8`、`UTF-16` 与 Windows Excel `GBK / GB18030` 中文编码，提供带 UTF-8 BOM 的示例模板下载。
-  - 基于 `PapaParse` + `Zod` 严格校验必填列（`id`、`input`、`expected_output`）并精准拦截未闭合引号及 `FieldMismatch` 逗号错列问题，报错绝不覆盖已有数据。
-  - 除标准列外的任意业务扩展列自动存入 `variables`，支持在 Prompt 中通过 `{{列名}}` 动态按行插值并实时高亮变量绑定状态。
-- **跨模型 A/B 并发跑测与接口探活**
-  - `Prompt A（基线版）` 与 `Prompt B（实验版）` 支持各自独立指定被测模型（留空默认复用全局模型）与 `temperature`，轻松支撑同模型 Prompt 调优与跨模型选型降本对比。
-  - API 设置面板内置一键 **「测试连接」** 探活按钮，开跑前即可快速验证 CORS 跨域、鉴权与端到端响应延迟。
-  - 可控并发池调度 + 全链路 `AbortController` 与数据集会话隔离：支持随时「停止评测」（严格区分主动停止与真实故障，保留已生成产出且无进度跳变）、单条重试与仅重跑裁判打分；内置配置指纹（Config Hash），修改 Prompt 或模型后自动在旧结果标记 **「配置已变更」**。
-- **前置确定性规则断言 + LLM-as-a-Judge 混合评估**
-  - **硬规则前置断言**：零 Token 成本、毫秒级本地执行「禁止 Markdown 代码块」「合法 JSON 校验」「正则必含 / 禁含」「最大字符长度上限」断言，实时统计硬规则断言通过率。
-  - **强容错 LLM 裁判**：围绕 **事实准确性（`accuracy`）**、**格式遵循度（`format`）**、**防幻觉表现（`hallucination`）** 进行 `1~5` 分评判；内置 `<think>` 推理块剥离、词法感知反向平衡括号提取与防提示词注入隔离。
-- **人机对齐度（Judge Alignment）校准与高密度 Diff 诊断看板**
-  - **四大核心决策卡片**：并排呈现 **综合均分 & `B胜 / 持平 / B负` 分布条**、**Badcase 率 & 规则断言通过率**、**P50 / P95 分位延迟 & 总 Token / 千次调用预估成本（\$ / 1k 次）**，以及实时核算裁判可信度的 **人机一致率 & 平均绝对误差（MAE）**。
-  - **高密度主表与三段对齐 Diff 抽屉**：主表直接提供输出代码摘要预览与色阶评分胶囊（点击弹出轻量改分浮层）；详情抽屉采用左右严格水平齐平的分段 Grid 布局，支持 **`[并排视图 | 词级 Diff 高亮 | 行级 Diff 高亮]`** 一键切换、代码一键复制、键盘 `←` / `→` 切换及 **人工校准备注** 记录。
-  - **安全报告导出**：支持按当前筛选或全量一键导出带 `\uFEFF` UTF-8 BOM 且内置 **Excel 公式注入防护** 的 `.csv` 报告（完整包含扩展变量、使用模型、断言明细、校准得分与人工校准备注）。
+### 1. 主看板、快捷筛选与高密度对比结果表
+首屏呈现综合均分与 `B 胜 / 持平 / B 负` 分布、Badcase 与硬规则断言通过率、P50/P95 分位延迟与千次预估成本、人机对齐度（MAE），支持列表内一键浮层改分与异常筛选。
+
+![Mini Eval Studio 主看板与对比结果表](./docs/preview-dashboard.png)
+
+### 2. 单条用例 Light Diff 诊断与人工校准抽屉
+采用四段水平齐平双栏 Grid，支持「并排视图 / 词级 Diff / 行级 Diff」零跳动切换，并排展示前置确定性规则断言拦截明细、裁判点评与人工校准打分备注。
+
+![Mini Eval Studio 抽屉 Light Diff 与人工校准](./docs/preview-drawer-diff.png)
 
 ---
 
-## 🚀 本地运行与部署
+## 解决的核心痛点
 
-### 本地开发
+| 工程痛点 | Mini Eval Studio 解决方案 |
+| :--- | :--- |
+| **肉眼对比主观且不可复现** | 统一加载结构化评测集（CSV/JSON），并发执行 A/B 双版本对比，自动汇总三维均分、胜负平分布与单条 Diff。 |
+| **纯 LLM 裁判慢、贵且标准漂移** | 引入零成本本地前置硬规则断言兜底；支持人工行内/抽屉改分并实时核算 **人机一致率 & MAE**，量化裁判可信度。 |
+| **修改 Prompt 后重判口径错位** | 每条生成记录持久化保存 `configHash` 与生成当时的 `systemPromptSnapshot`，修改配置后自动标记「已变更」，且单独重试打分严格复用原提示词快照。 |
+| **模型选型与推理模型适配繁琐** | A/B 支持各自独立覆盖模型名做跨模型降本对比；内置推理模型识别与超时配置，避免传参触发 HTTP 400 或长思考超时中断。 |
+
+---
+
+## 混合评测架构设计
+
+1. **前置确定性规则断言（零 Token、毫秒级）**
+   - 内置「禁止 Markdown 代码块」「合法 JSON」「正则必含 / 禁含」「最大字符数上限」五类本地硬规则，调整规则即时刷新已有输出的断言通过率，无需重跑模型。
+2. **强容错 LLM-as-a-Judge 与快照重判**
+   - 围绕 `accuracy`（事实准确性）、`format`（格式遵循度）、`hallucination`（幻觉风险，5=无幻觉）进行 1–5 整数评判。
+   - 解析器内置 `<think>...</think>` 思考块剥离、字符串感知尾逗号清理、反向平衡花括号 JSON 提取与 Zod 严格校验，并采用 XML 标签隔离 `<actual_output>` 防范提示词注入。
+   - 每条输出保存生成当时的插值后提示词快照（`systemPromptSnapshot`），执行「重试打分」或断点补跑打分时优先复用快照，防止用新 Prompt 错判旧输出。
+3. **人机对齐度（Judge-Human Alignment）闭环**
+   - 主表评分胶囊支持 Portal 浮层快速改分，抽屉支持三维校准与归因备注；修改后自动对比 AI 原始分（`originalScore`），实时输出人机一致率与平均绝对误差（MAE），并随 UTF-8 BOM CSV 报告（含 Excel 公式注入防护）完整导出。
+4. **推理模型与并发控制兼容**
+   - API 设置支持配置并发数（`1~10`）与单次请求超时（`15~300s`，默认 `60s`），内置一键「测试连接」探活。
+   - 调用被测模型、裁判模型或连接探活时，若模型名匹配常见推理模型（`o1`、`o3`、`o4-mini`、`deepseek-reasoner`、`deepseek-r1`、`qwq` 及带 `vendor/` 前缀变体），请求体自动省略 `temperature` 字段以兼容严格端点。
+
+---
+
+## 免 Key 体验与本地隐私机制
+
+- **开箱免 Key 完整体验**：首次访问自动载入 10 条电商数仓 Text-to-SQL Demo 用例（含 `{{dialect}}`、`{{biz_domain}}` 变量插值、默认开启的「禁止 Markdown 代码块」断言及 2 条预置人工校准样本），无需配置任何密钥即可完整操作看板、筛选、Light Diff、行内改分与 CSV 导出。
+- **纯浏览器直连，无中转服务器**：填入 OpenAI 兼容接口（OpenAI、DeepSeek、OpenRouter、SiliconFlow 等）后，请求直接由浏览器 `fetch` 发往目标端点，不经过任何第三方代理。
+- **会话级密钥隔离**：API Key 默认保存在本地 `localStorage`，也可勾选「仅当前会话保存 Key（`sessionStorage`）」，开启后立即擦除 `localStorage` 中的明文 Key，关闭浏览器标签页即自动销毁。
+- **节流持久化与配额兜底**：工作区状态以 500ms 节流落盘，自动拦截 `QuotaExceededError` 并给出告警提示，避免静默丢失进度。
+
+---
+
+## 本地运行
 
 环境要求：`Node.js >= 18`
 
 ```bash
-# 1. 安装依赖
+# 安装依赖
 npm install
 
-# 2. 启动本地开发服务器（默认 http://localhost:5173）
+# 启动本地开发服务（默认 http://localhost:5173）
 npm run dev
 
-# 3. 类型检查与生产静态构建（输出至 dist/）
+# TypeScript 类型检查 + 生产构建（输出至 dist/）
 npm run build
 
-# 4. 本地预览生产构建产物
+# 预览生产构建产物
 npm run preview
 ```
 
-### GitHub Pages 自动部署
+---
 
-仓库已内置 [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)，且 `vite.config.ts` 已配置相对路径 `base: './'`：
-1. 将代码推送至 GitHub 仓库的 `main` 分支；
-2. 在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 中选择 **GitHub Actions**；
-3. 每次推送到 `main` 分支时将自动构建并发布至 GitHub Pages。
+## 目录结构
+
+```text
+mini-eval-studio/
+├── .github/workflows/deploy.yml     # GitHub Actions 自动构建并部署 Pages
+├── docs/
+│   ├── preview-dashboard.png        # 主看板与结果表预览图 (1440×900)
+│   └── preview-drawer-diff.png      # 抽屉 Light Diff 与人工校准预览图 (1440×900)
+├── examples/
+│   └── text_to_sql_sample.csv       # 可直接上传试用的 5 条示例数据集（UTF-8 BOM）
+├── src/
+│   ├── components/
+│   │   ├── dashboard/               # SummaryCards / FilterToolbar / EvalResultTable / CaseDetailDrawer
+│   │   ├── dataset/                 # DatasetUploader / DatasetPreview
+│   │   ├── layout/                  # Header / ApiSettingsModal / ConfirmModal
+│   │   └── runner/                  # PromptAbEditor / RunProgressBar
+│   ├── data/demoTextToSql.ts        # 开箱免 Key 内置 Text-to-SQL Demo 数据集与快照
+│   ├── services/                    # llmClient / evalRunner / judgeService / fileIo / storage
+│   ├── store/useEvalStore.ts        # Zustand 状态管理与节流持久化 (v3)
+│   ├── types/eval.ts                # 核心类型定义
+│   └── utils/                       # assertions / diff / metrics / useBodyScrollLock
+├── LICENSE                          # MIT License
+└── vite.config.ts
+```
 
 ---
 
-## 🛠️ 技术栈
+## License
 
-| 模块 | 选型 | 说明 |
-| :--- | :--- | :--- |
-| **前端框架 & 构建** | Vite 6 + React 18 + TypeScript | 纯静态 SPA 架构，严格类型约束与零后端部署 |
-| **样式 & 图标** | Tailwind CSS 3 + Lucide React | 首屏直出高信息密度诊断工作台与三段水平对齐抽屉 |
-| **状态管理 & 持久化** | Zustand (`persist` v2) | 500ms 节流落盘、`QuotaExceededError` 防护与会话级 Key 隔离 |
-| **文件解析 & 混合评测** | PapaParse + Zod + 本地断言/LCS Diff | UTF-8/GBK 双编码兼容、防公式注入导出、硬规则断言与词/行级 Diff |
-| **网络与并发调度** | Fetch API + `AbortController` | 零 SDK 直连 OpenAI 兼容接口，支持探活测试、可控并发与代次隔离 |
-
----
-
-## 🗺️ 后续演进方向（P2）
-
-1. **多批次实验历史与回归矩阵**：由 `localStorage` 升级至 `IndexedDB`，支持 `Run #1 / #2 / #3` 多轮实验快照归档与回归（Regression）交叉比对。
-2. **自定义量表与双盲消偏**：支持按业务场景自定义评分 Rubric、维度权重及“一票否决”阈值，引入 A/B 随机位置交换的 Pairwise 双盲裁判消偏。
-3. **浏览器端 SQL 沙箱执行与自动调优**：集成 `sql.js`（SQLite WASM）在浏览器内存建表比对真实查询结果集（Execution Accuracy），并支持基于 Badcase 扣分理由一键聚类生成候选优化 Prompt。
+本项目基于 [MIT License](./LICENSE) 开源。

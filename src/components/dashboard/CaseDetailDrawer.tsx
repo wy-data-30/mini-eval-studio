@@ -65,10 +65,26 @@ const DIMENSIONS: Array<{
   },
 ];
 
-const CopyCodeButton: React.FC<{ text: string; dark?: boolean }> = ({
-  text,
-  dark = true,
-}) => {
+/**
+ * 将词级 Diff 片段按换行符拆分为行数组，使 token_diff 与并排/行级 Diff 保持完全一致的行号槽宽度（0px 切换跳动）
+ */
+function splitDiffSegmentsIntoLines(segments: DiffSegment[]): DiffSegment[][] {
+  const lines: DiffSegment[][] = [[]];
+  for (const seg of segments) {
+    const parts = seg.text.split('\n');
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        lines.push([]);
+      }
+      if (parts[i].length > 0) {
+        lines[lines.length - 1].push({ op: seg.op, text: parts[i] });
+      }
+    }
+  }
+  return lines;
+}
+
+const CopyCodeButton: React.FC<{ text: string }> = ({ text }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -88,20 +104,16 @@ const CopyCodeButton: React.FC<{ text: string; dark?: boolean }> = ({
       onClick={() => void handleCopy()}
       disabled={!text}
       title="复制文本到剪贴板"
-      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-40 ${
-        dark
-          ? 'border border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
-          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-      }`}
+      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40"
     >
       {copied ? (
         <>
-          <Check className="h-3 w-3 text-emerald-400" />
+          <Check className="h-3 w-3 text-emerald-600" />
           <span>已复制</span>
         </>
       ) : (
         <>
-          <Copy className="h-3 w-3" />
+          <Copy className="h-3 w-3 text-slate-400" />
           <span>复制</span>
         </>
       )}
@@ -124,7 +136,7 @@ interface VariantAlignedSectionsProps {
 
 /**
  * 将单个版本（A 或 B）拆解为 4 个水平对齐的 Grid 行单元（Header / Output / 断言与点评 / 评分与校准备注），
- * 在 lg 双栏下通过显式 col-start + row-start 保证左右每一段严格水平齐平（0px 错位），在窄屏下保持单列自然顺序。
+ * 在 lg 双栏下通过显式 col-start + row-start 保证左右每一段严格水平齐平（0px 错位），窄屏下按 A 全段 → B 全段顺序展示。
  */
 const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
   caseId,
@@ -152,7 +164,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
   if (!result) {
     return (
       <div
-        className={`${colPlacement} lg:row-span-4 min-w-0 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-400`}
+        className={`${colPlacement} lg:row-span-4 min-w-0 rounded-lg border border-slate-200/80 bg-white p-4 text-xs text-slate-400`}
       >
         暂无该版本评测记录
       </div>
@@ -184,8 +196,8 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
   const renderOutputBody = () => {
     if (isRunning) {
       return (
-        <div className="flex h-full min-h-[120px] items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/60 p-4 text-xs font-medium text-indigo-700">
-          <Loader2 className="h-4 w-4 animate-spin" />
+        <div className="flex h-full min-h-[120px] items-center gap-2 rounded-md border border-slate-200/80 bg-slate-50 p-4 text-xs font-medium text-slate-700">
+          <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
           <span>阶段 1/2：正在调用 {displayModel} 生成输出...</span>
         </div>
       );
@@ -193,7 +205,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
     if (isRunError) {
       return (
-        <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+        <div className="space-y-2 rounded-md border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-900">
           <div className="flex items-center gap-1.5 font-semibold text-rose-800">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             <span>模型生成请求失败</span>
@@ -205,7 +217,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => void retrySingleVariant(caseId, variant)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RotateCw className="h-3.5 w-3.5" />
             <span>点击重试生成</span>
@@ -216,7 +228,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
     if (isCancelled && !hasGeneratedOutput) {
       return (
-        <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3.5 text-xs text-slate-700">
+        <div className="space-y-2 rounded-md border border-slate-200/80 bg-slate-50 p-3.5 text-xs text-slate-700">
           <div className="flex items-center gap-1.5 font-semibold text-slate-800">
             <PauseCircle className="h-4 w-4 shrink-0 text-slate-500" />
             <span>生成阶段已停止</span>
@@ -228,7 +240,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => void retrySingleVariant(caseId, variant)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RotateCw className="h-3.5 w-3.5" />
             <span>继续运行该项</span>
@@ -239,81 +251,100 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
     if (result.status === 'idle') {
       return (
-        <div className="flex min-h-[120px] items-center rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-400">
+        <div className="flex min-h-[120px] items-center rounded-md border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-400">
           待跑测：点击上方「开始评测」或本栏右上角「单条运行」即可发起请求。
         </div>
       );
     }
 
-    // 词级 Diff 高亮渲染（A 侧高亮删除项，B 侧高亮新增项）
+    // 词级 Diff 高亮渲染（浅色高对比表面 + 保留一致行号槽，删除词使用 line-through）
     if (compareMode === 'token_diff' && tokenDiff.length > 0) {
       const relevantSegments = tokenDiff.filter((seg) =>
         isB ? seg.op !== 'delete' : seg.op !== 'insert'
       );
+      const tokenLines = splitDiffSegmentsIntoLines(relevantSegments);
       return (
-        <pre className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-100">
-          {relevantSegments.map((seg, idx) => {
-            if (seg.op === 'delete') {
-              return (
-                <span
-                  key={idx}
-                  className="rounded-sm bg-rose-500/30 px-0.5 text-rose-200 underline decoration-rose-400/70"
-                >
-                  {seg.text}
-                </span>
-              );
-            }
-            if (seg.op === 'insert') {
-              return (
-                <span
-                  key={idx}
-                  className="rounded-sm bg-emerald-500/30 px-0.5 text-emerald-200"
-                >
-                  {seg.text}
-                </span>
-              );
-            }
-            return <span key={idx}>{seg.text}</span>;
-          })}
-        </pre>
+        <div className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden rounded-md border border-slate-200/80 bg-slate-50/80 py-1.5 font-mono text-xs leading-relaxed text-slate-800">
+          {tokenLines.map((lineSegs, idx) => (
+            <div key={idx} className="flex hover:bg-slate-100/60">
+              <span className="w-8 shrink-0 select-none border-r border-slate-200/70 pr-2 text-right text-[11px] leading-relaxed tabular-nums text-slate-400">
+                {idx + 1}
+              </span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5">
+                {lineSegs.length === 0
+                  ? ' '
+                  : lineSegs.map((seg, sIdx) => {
+                      if (seg.op === 'delete') {
+                        return (
+                          <span
+                            key={sIdx}
+                            className="rounded-sm bg-rose-100 px-0.5 text-rose-900 line-through decoration-rose-500/70"
+                          >
+                            {seg.text}
+                          </span>
+                        );
+                      }
+                      if (seg.op === 'insert') {
+                        return (
+                          <span
+                            key={sIdx}
+                            className="rounded-sm bg-emerald-100 px-0.5 text-emerald-900"
+                          >
+                            {seg.text}
+                          </span>
+                        );
+                      }
+                      return <span key={sIdx}>{seg.text}</span>;
+                    })}
+              </span>
+            </div>
+          ))}
+        </div>
       );
     }
 
-    // 行级 Diff 高亮渲染（带行号与 +/- 差异前缀）
+    // 行级 Diff 高亮渲染（GitHub / Braintrust Light Diff 高对比度配色，行号对比度 > 5.5:1）
     if (compareMode === 'line_diff' && lineDiff.length > 0) {
       const relevantLines = lineDiff.filter((item) =>
         isB ? item.op !== 'delete' : item.op !== 'insert'
       );
       return (
-        <div className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden rounded-lg bg-slate-900 py-2 font-mono text-xs leading-relaxed text-slate-100">
+        <div className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden rounded-md border border-slate-200/80 bg-slate-50/80 py-1.5 font-mono text-xs leading-relaxed text-slate-800">
           {relevantLines.map((item, idx) => {
             const lineNo = isB ? item.lineNoB : item.lineNoA;
-            const isDiff = item.op !== 'equal';
             const rowCls =
               item.op === 'delete'
-                ? 'bg-rose-500/20 text-rose-100'
+                ? 'bg-rose-50/90 text-rose-950'
                 : item.op === 'insert'
-                ? 'bg-emerald-500/20 text-emerald-100'
-                : 'text-slate-200';
+                ? 'bg-emerald-50/90 text-emerald-950'
+                : 'text-slate-800 hover:bg-slate-100/60';
+            const gutterCls =
+              item.op === 'delete'
+                ? 'border-rose-200/80 text-rose-700'
+                : item.op === 'insert'
+                ? 'border-emerald-200/80 text-emerald-700'
+                : 'border-slate-200/70 text-slate-400';
+            const markerCls =
+              item.op === 'delete'
+                ? 'text-rose-600'
+                : item.op === 'insert'
+                ? 'text-emerald-700'
+                : 'text-slate-300';
             const marker =
               item.op === 'delete' ? '-' : item.op === 'insert' ? '+' : ' ';
             return (
-              <div key={idx} className={`flex px-2.5 py-0.5 ${rowCls}`}>
-                <span className="w-7 shrink-0 select-none text-right text-[10px] text-slate-500">
+              <div key={idx} className={`flex ${rowCls}`}>
+                <span
+                  className={`w-8 shrink-0 select-none border-r pr-2 text-right text-[11px] leading-relaxed tabular-nums ${gutterCls}`}
+                >
                   {lineNo ?? ''}
                 </span>
                 <span
-                  className={`w-4 shrink-0 select-none text-center font-bold ${
-                    isDiff
-                      ? item.op === 'delete'
-                        ? 'text-rose-400'
-                        : 'text-emerald-400'
-                      : 'text-slate-600'
-                  }`}
+                  className={`w-5 shrink-0 select-none text-center font-semibold ${markerCls}`}
                 >
                   {marker}
                 </span>
-                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] pr-2.5">
                   {item.line || ' '}
                 </span>
               </div>
@@ -323,16 +354,16 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
       );
     }
 
-    // 标准并排原貌视图（带行号）
+    // 标准并排原貌视图（浅色表面 + 清晰行号分割槽）
     const lines = (result.output || '（空输出）').split('\n');
     return (
-      <div className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden rounded-lg bg-slate-900 py-2 font-mono text-xs leading-relaxed text-slate-100">
+      <div className="max-h-60 min-h-[120px] overflow-y-auto overflow-x-hidden rounded-md border border-slate-200/80 bg-slate-50/80 py-1.5 font-mono text-xs leading-relaxed text-slate-800">
         {lines.map((line, idx) => (
-          <div key={idx} className="flex px-2.5 py-0.5 hover:bg-slate-800/70">
-            <span className="mr-3 w-6 shrink-0 select-none text-right text-[10px] text-slate-500">
+          <div key={idx} className="flex hover:bg-slate-100/70">
+            <span className="w-8 shrink-0 select-none border-r border-slate-200/70 pr-2 text-right text-[11px] leading-relaxed tabular-nums text-slate-400">
               {idx + 1}
             </span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] px-2.5">
               {line || ' '}
             </span>
           </div>
@@ -343,36 +374,30 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
   return (
     <>
-      {/* 段 1（Row 1）：版本头部、模型标识、耗时/Token 与重跑操作 */}
+      {/* 段 1（Row 1）：版本头部、模型标识、耗时/Token 与重跑操作（统一中性外框，去彩色边框与粉红顶栏） */}
       <div
-        className={`${colPlacement} lg:row-start-1 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-t-xl border border-b-0 px-4 py-3 ${
-          isRunError || badcase
-            ? 'border-rose-200 bg-rose-50/40'
-            : isB
-            ? 'border-indigo-200 bg-indigo-50/40'
-            : 'border-slate-200 bg-white'
-        }`}
+        className={`${colPlacement} lg:row-start-1 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-t-lg border border-b-0 border-slate-200/80 bg-white px-4 py-3`}
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-white ${
-              isB ? 'bg-indigo-600' : 'bg-slate-700'
+            className={`inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[11px] font-semibold ${
+              isB ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-800'
             }`}
           >
             {variant}
           </span>
           <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-slate-600">
             {displayModel}
           </span>
           {badcase && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+            <span className="inline-flex items-center gap-0.5 rounded border border-rose-200/80 bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-rose-700">
               <AlertTriangle className="h-3 w-3" />
               Badcase
             </span>
           )}
           {assertionFailed && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
+            <span className="inline-flex items-center gap-0.5 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-800">
               <ShieldAlert className="h-3 w-3" />
               断言失败
             </span>
@@ -380,7 +405,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
           {isStaleConfig && (
             <span
               title="当前 Prompt 或模型已修改，此结果为旧配置跑出"
-              className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+              className="inline-flex items-center gap-0.5 rounded border border-dashed border-amber-300 bg-amber-50/70 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-800"
             >
               <History className="h-3 w-3" />
               配置已变更
@@ -388,19 +413,19 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-slate-500">
           <span
             className="inline-flex items-center gap-1 font-mono tabular-nums"
             title="模型响应耗时"
           >
-            <Clock className="h-3.5 w-3.5 text-slate-400" />
+            <Clock className="h-3 w-3 text-slate-400" />
             {result.latencyMs !== null ? `${result.latencyMs}ms` : '-'}
           </span>
           <span
             className="inline-flex items-center gap-1 font-mono tabular-nums"
             title="Token 消耗"
           >
-            <Cpu className="h-3.5 w-3.5 text-slate-400" />
+            <Cpu className="h-3 w-3 text-slate-400" />
             {result.totalTokens != null ? `${result.totalTokens}t` : '-'}
           </span>
 
@@ -409,12 +434,16 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void retryJudgeOnly(caseId, variant)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 isJudgeError
-                  ? 'border-amber-400 bg-amber-600 text-white hover:bg-amber-700'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:text-violet-700'
+                  ? 'border-amber-500 bg-amber-600 text-white hover:bg-amber-700'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
               }`}
-              title="不重跑生成，仅基于当前输出重新调用裁判打分"
+              title={
+                result.systemPromptSnapshot
+                  ? '不重跑生成，将沿用该条输出生成当时的 Prompt 快照重新调用裁判打分'
+                  : '不重跑生成，仅基于当前输出重新调用裁判打分'
+              }
             >
               <Gavel className={`h-3 w-3 ${isJudging ? 'animate-pulse' : ''}`} />
               <span>重试打分</span>
@@ -425,10 +454,10 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => void retrySingleVariant(caseId, variant)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               isRunError
-                ? 'border-rose-300 bg-rose-600 text-white hover:bg-rose-700'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
+                ? 'border-rose-600 bg-rose-600 text-white hover:bg-rose-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
             }`}
             title="重新调用被测模型生成输出并自动打分"
           >
@@ -448,64 +477,49 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
       {/* 段 2（Row 2，左右严格齐平）：模型输出代码块 + 一键复制 */}
       <div
-        className={`${colPlacement} lg:row-start-2 flex min-w-0 flex-col border-x bg-white px-4 py-3 ${
-          isRunError || badcase
-            ? 'border-rose-200'
-            : isB
-            ? 'border-indigo-200'
-            : 'border-slate-200'
-        }`}
+        className={`${colPlacement} lg:row-start-2 flex min-w-0 flex-col border-x border-slate-200/80 bg-white px-4 py-2.5`}
       >
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-slate-600">
+          <span className="text-xs font-medium text-slate-500">
             模型输出 (Output)
           </span>
-          {hasGeneratedOutput && (
-            <CopyCodeButton text={result.output} dark={false} />
-          )}
+          {hasGeneratedOutput && <CopyCodeButton text={result.output} />}
         </div>
         <div className="flex-1">{renderOutputBody()}</div>
       </div>
 
       {/* 段 3（Row 3，左右严格齐平）：前置确定性规则断言结果 + 裁判点评/异常诊断 */}
       <div
-        className={`${colPlacement} lg:row-start-3 flex min-w-0 flex-col gap-2.5 border-x bg-white px-4 py-2.5 ${
-          isRunError || badcase
-            ? 'border-rose-200'
-            : isB
-            ? 'border-indigo-200'
-            : 'border-slate-200'
-        }`}
+        className={`${colPlacement} lg:row-start-3 flex min-w-0 flex-col gap-2 border-x border-slate-200/80 bg-white px-4 py-2.5`}
       >
-        {/* 前置确定性规则断言诊断条 */}
         {hasGeneratedOutput &&
           assertionResult &&
           assertionResult.checkedCount > 0 && (
             <div
-              className={`rounded-lg border px-3 py-2 text-xs ${
+              className={`rounded-md border px-3 py-2 text-xs ${
                 assertionResult.passed
-                  ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
-                  : 'border-orange-200 bg-orange-50/80 text-orange-950'
+                  ? 'border-slate-200/80 bg-slate-50 text-slate-600'
+                  : 'border-amber-200/90 bg-amber-50/70 text-amber-950'
               }`}
             >
               {assertionResult.passed ? (
-                <div className="flex items-center gap-1.5 font-medium text-emerald-800">
+                <div className="flex items-center gap-1.5 font-medium text-slate-700">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                   <span>
                     前置规则断言通过（{assertionResult.checkedCount}/
-                    {assertionResult.checkedCount} 项硬规则校验合格）
+                    {assertionResult.checkedCount} 项校验合格）
                   </span>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 font-semibold text-orange-900">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-orange-600" />
+                  <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                     <span>
                       前置规则断言未通过（触发 {assertionResult.failures.length}{' '}
                       项硬规则拦截）
                     </span>
                   </div>
-                  <ul className="list-inside list-disc space-y-0.5 text-[11px] text-orange-900/90">
+                  <ul className="list-inside list-disc space-y-0.5 text-[11px] leading-4 text-amber-900/90">
                     {assertionResult.failures.map((f, idx) => (
                       <li
                         key={idx}
@@ -521,14 +535,14 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
           )}
 
         {isJudging && (
-          <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50/70 p-3 text-xs font-medium text-violet-800">
-            <Loader2 className="h-4 w-4 animate-spin text-violet-600" />
+          <div className="flex items-center gap-2 rounded-md border border-slate-200/80 bg-slate-50 p-3 text-xs font-medium text-slate-700">
+            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
             <span>阶段 2/2：模型输出已就绪，正在调用裁判模型进行三维评分...</span>
           </div>
         )}
 
         {isCancelled && hasGeneratedOutput && (
-          <div className="space-y-2 rounded-lg border border-slate-300 bg-slate-50 p-3 text-xs text-slate-700">
+          <div className="space-y-2 rounded-md border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-700">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
               <PauseCircle className="h-4 w-4 shrink-0 text-slate-500" />
               <span>裁判打分阶段已停止（模型输出已保留）</span>
@@ -537,7 +551,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void retryJudgeOnly(caseId, variant)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
             >
               <Gavel className="h-3.5 w-3.5" />
               <span>单独继续打分</span>
@@ -546,7 +560,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
         )}
 
         {isJudgeError && (
-          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <div className="space-y-2 rounded-md border border-amber-200/90 bg-amber-50/80 p-3 text-xs text-amber-950">
             <div className="flex items-center gap-1.5 font-semibold text-amber-900">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
               <span>裁判解析失败（模型输出已完整保留）</span>
@@ -558,7 +572,7 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void retryJudgeOnly(caseId, variant)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
             >
               <Gavel className="h-3.5 w-3.5" />
               <span>单独重试打分</span>
@@ -568,38 +582,32 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
 
         {result.score ? (
           <div
-            className={`flex-1 break-words [overflow-wrap:anywhere] rounded-lg border p-3 text-xs leading-relaxed ${
+            className={`flex-1 break-words [overflow-wrap:anywhere] rounded-md border p-3 text-xs leading-relaxed ${
               badcase
-                ? 'border-rose-200 bg-rose-50/80 text-rose-900'
-                : 'border-slate-200 bg-slate-50 text-slate-700'
+                ? 'border-rose-200/80 bg-rose-50/50 text-rose-950'
+                : 'border-slate-200/80 bg-slate-50 text-slate-700'
             }`}
           >
-            <span className="font-semibold">裁判点评：</span>
+            <span className="font-semibold text-slate-900">裁判点评：</span>
             {result.score.reason}
           </div>
         ) : (
           !isJudging &&
           !isJudgeError &&
           !(isCancelled && hasGeneratedOutput) && (
-            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-400">
+            <div className="rounded-md border border-dashed border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-400">
               暂无裁判点评记录
             </div>
           )
         )}
       </div>
 
-      {/* 段 4（Row 4，左右严格齐平）：三维打分、人工改分与校准备注 */}
+      {/* 段 4（Row 4，左右严格齐平）：三维打分、人工改分与校准备注（去嵌套子卡片，直接以细分割线承接） */}
       <div
-        className={`${colPlacement} lg:row-start-4 flex min-w-0 flex-col rounded-b-xl border border-t-0 bg-white px-4 pb-4 pt-2 ${
-          isRunError || badcase
-            ? 'border-rose-200'
-            : isB
-            ? 'border-indigo-200'
-            : 'border-slate-200'
-        }`}
+        className={`${colPlacement} lg:row-start-4 flex min-w-0 flex-col rounded-b-lg border border-t-0 border-slate-200/80 bg-white px-4 pb-4 pt-1`}
       >
         {result.score ? (
-          <div className="flex flex-1 flex-col justify-between rounded-lg border border-slate-200 bg-slate-50/40 p-3.5">
+          <div className="flex flex-1 flex-col justify-between border-t border-slate-100 pt-3">
             <div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -607,8 +615,8 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
                     维度评分与人工校准
                   </span>
                   {result.isCalibrated && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">
-                      <PenLine className="h-3 w-3" />
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-700">
+                      <PenLine className="h-3 w-3 text-slate-400" />
                       已人工校准
                     </span>
                   )}
@@ -619,14 +627,14 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
                     <button
                       type="button"
                       onClick={() => resetSingleCaseCalibration(caseId, variant)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-indigo-600"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium leading-4 text-slate-500 transition-colors hover:text-slate-900"
                       title="恢复为裁判模型的初始打分并清空校准备注"
                     >
                       <RotateCcw className="h-3 w-3" />
                       恢复 AI 原分
                     </button>
                   )}
-                  <span className="font-mono text-sm font-bold tabular-nums text-slate-900">
+                  <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
                     均分 {avg !== null ? avg.toFixed(2) : '--'}
                   </span>
                 </div>
@@ -650,12 +658,12 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
                         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800">
                           <span>{dim.label}</span>
                           {isModified && (
-                            <span className="font-mono text-[11px] font-semibold text-amber-600">
+                            <span className="font-mono text-[11px] leading-4 text-indigo-600">
                               (AI 原分: {origScore})
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] leading-4 text-slate-400">
                           {dim.desc}
                         </div>
                       </div>
@@ -671,12 +679,12 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
                               onClick={() =>
                                 calibrateScore(caseId, variant, dim.key, num)
                               }
-                              className={`h-7 w-7 rounded-md font-mono text-xs font-semibold transition ${
+                              className={`h-7 w-7 rounded-md font-mono text-xs font-medium transition-colors ${
                                 isLowActive
-                                  ? 'bg-rose-600 text-white shadow-sm'
+                                  ? 'bg-rose-600 text-white'
                                   : active
-                                  ? 'bg-indigo-600 text-white shadow-sm'
-                                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50'
+                                  ? 'bg-slate-900 text-white'
+                                  : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                               }`}
                             >
                               {num}
@@ -690,9 +698,9 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
               </div>
             </div>
 
-            {/* 人工校准备注（同步导出至 CSV 报告） */}
-            <div className="mt-3.5 border-t border-slate-200/80 pt-3">
-              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+            {/* 人工校准备注（精简 placeholder 防止 390px 窄屏截断半字） */}
+            <div className="mt-3.5 border-t border-slate-100 pt-3">
+              <label className="mb-1 block text-[11px] font-medium leading-4 text-slate-500">
                 人工校准备注（自动联动人机对齐度并随 CSV 导出）
               </label>
               <input
@@ -701,13 +709,13 @@ const VariantAlignedSections: React.FC<VariantAlignedSectionsProps> = ({
                 onChange={(e) =>
                   updateCalibrationNote(caseId, variant, e.target.value)
                 }
-                placeholder="填写改分依据、裁判偏差说明或 Badcase 归因备注..."
-                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                placeholder="记录改分依据或 Badcase 归因..."
+                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-3 text-xs text-slate-400">
+          <div className="border-t border-slate-100 pt-3 text-xs text-slate-400">
             完成裁判打分后可在此进行人工校准与备注
           </div>
         )}
@@ -831,44 +839,44 @@ export const CaseDetailDrawer: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-slate-900/40 backdrop-blur-sm"
+      className="fixed inset-0 z-40 flex justify-end bg-slate-900/35 backdrop-blur-[2px]"
       onClick={() => setActiveCaseId(null)}
     >
       <div
-        className="flex h-full w-full max-w-5xl flex-col bg-slate-50 shadow-2xl"
+        className="flex h-full w-full max-w-5xl flex-col bg-slate-50 shadow-xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={`用例 ${currentCase.id} 诊断详情`}
       >
         {/* Drawer Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-5 py-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="max-w-[260px] truncate rounded-md bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-white">
+            <span className="max-w-[240px] truncate rounded bg-slate-900 px-2 py-0.5 font-mono text-xs font-semibold text-white">
               {currentCase.id}
             </span>
             {currentCase.tag && (
-              <span className="max-w-[180px] truncate rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">
+              <span className="max-w-[180px] truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-600">
                 {currentCase.tag}
               </span>
             )}
-            <span className="text-sm font-semibold text-slate-800">
-              单条用例 A/B Diff 诊断与人工校准
+            <span className="text-sm font-semibold text-slate-900">
+              A/B Diff 诊断与人工校准
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            <div className="flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-xs">
               <button
                 type="button"
                 disabled={!prevCase}
                 onClick={() => prevCase && setActiveCaseId(prevCase.id)}
-                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 上一条
               </button>
-              <span className="px-2 font-mono text-[11px] tabular-nums text-slate-400">
+              <span className="px-2 font-mono text-[11px] leading-4 tabular-nums text-slate-400">
                 {currentIndexInFiltered >= 0
                   ? `${currentIndexInFiltered + 1} / ${filteredCases.length}`
                   : '-'}
@@ -877,7 +885,7 @@ export const CaseDetailDrawer: React.FC = () => {
                 type="button"
                 disabled={!nextCase}
                 onClick={() => nextCase && setActiveCaseId(nextCase.id)}
-                className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 下一条
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -887,30 +895,31 @@ export const CaseDetailDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveCaseId(null)}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
               title="关闭抽屉 (Esc)"
+              aria-label="关闭抽屉"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {/* Drawer Scrollable Content */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {/* 输入（含动态变量上下文）与参考答案 */}
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-2">
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">
+          {/* 输入（含动态变量上下文）与参考答案（浅色代码块，移除荧光绿污染） */}
+          <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200/80 bg-white p-4 lg:grid-cols-2">
             <div className="min-w-0">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-xs font-semibold text-slate-600">
+                <span className="text-xs font-medium text-slate-600">
                   用户输入 (Input)
                 </span>
                 {caseVars.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1">
-                    <Braces className="h-3 w-3 text-indigo-500" />
+                    <Braces className="h-3 w-3 text-slate-400" />
                     {caseVars.map(([k, v]) => (
                       <span
                         key={k}
-                        className="rounded border border-indigo-100 bg-indigo-50/70 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700"
+                        className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] leading-4 text-slate-600"
                       >
                         {`{{${k}}}=${v}`}
                       </span>
@@ -918,37 +927,40 @@ export const CaseDetailDrawer: React.FC = () => {
                   </div>
                 )}
               </div>
-              <div className="max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-slate-200/80 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+              <div className="max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md border border-slate-200/80 bg-slate-50 p-3 text-xs leading-relaxed text-slate-800">
                 {currentCase.input}
               </div>
             </div>
 
             <div className="min-w-0">
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-xs font-medium text-slate-600">
                   参考答案 / 期望输出 (Expected Output)
                 </span>
-                <CopyCodeButton
-                  text={currentCase.expected_output}
-                  dark={false}
-                />
+                <CopyCodeButton text={currentCase.expected_output} />
               </div>
-              <pre className="max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-slate-700 bg-slate-900 p-3 font-mono text-xs leading-relaxed text-emerald-300">
+              <pre className="max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-md border border-slate-200/80 bg-slate-50/90 p-3 font-mono text-xs leading-relaxed text-slate-800">
                 {currentCase.expected_output}
               </pre>
             </div>
           </div>
 
-          {/* 对比视图模式切换栏：[并排视图 | 词级 Diff 高亮 | 行级 Diff 高亮] */}
+          {/* 对比视图模式切换栏（统一灰槽白滑块分段控件，消除激活色分裂与闪色） */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+            <div
+              role="tablist"
+              aria-label="输出对比视图模式"
+              className="inline-flex items-center rounded-md border border-slate-200/80 bg-slate-100 p-0.5"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={compareMode === 'side_by_side'}
                 onClick={() => setCompareMode('side_by_side')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   compareMode === 'side_by_side'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Columns2 className="h-3.5 w-3.5" />
@@ -956,11 +968,13 @@ export const CaseDetailDrawer: React.FC = () => {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={compareMode === 'token_diff'}
                 onClick={() => setCompareMode('token_diff')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   compareMode === 'token_diff'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <FileDiff className="h-3.5 w-3.5" />
@@ -968,11 +982,13 @@ export const CaseDetailDrawer: React.FC = () => {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={compareMode === 'line_diff'}
                 onClick={() => setCompareMode('line_diff')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   compareMode === 'line_diff'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <FileDiff className="h-3.5 w-3.5" />
@@ -981,21 +997,21 @@ export const CaseDetailDrawer: React.FC = () => {
             </div>
 
             {compareMode !== 'side_by_side' && (
-              <div className="flex items-center gap-3 text-[11px] text-slate-500">
+              <div className="flex items-center gap-3 text-[11px] leading-4 text-slate-500">
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500/40 ring-1 ring-rose-500/50" />
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-100" />
                   A 移除/差异片段
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500/40 ring-1 ring-emerald-500/50" />
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm border border-emerald-300 bg-emerald-100" />
                   B 新增/修正片段
                 </span>
               </div>
             )}
           </div>
 
-          {/* 三段水平对齐双栏对比 Grid（Header + Output + 点评断言 + 评分校准 左右严格齐平） */}
-          <div className="grid grid-cols-1 gap-x-5 gap-y-0 lg:grid-cols-2">
+          {/* 四段水平对齐双栏对比 Grid */}
+          <div className="grid grid-cols-1 gap-x-4 gap-y-0 lg:grid-cols-2">
             <VariantAlignedSections
               caseId={currentCase.id}
               variant="A"
@@ -1009,7 +1025,7 @@ export const CaseDetailDrawer: React.FC = () => {
               lineDiff={lineDiff}
             />
 
-            <div className="my-2.5 lg:hidden" />
+            <div className="my-2 lg:hidden" />
 
             <VariantAlignedSections
               caseId={currentCase.id}

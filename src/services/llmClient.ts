@@ -24,6 +24,38 @@ export interface ChatCompletionOutput {
   totalTokens: number | null;
 }
 
+export const DEFAULT_TIMEOUT_SECONDS = 60;
+export const MIN_TIMEOUT_SECONDS = 15;
+export const MAX_TIMEOUT_SECONDS = 300;
+
+/**
+ * 归一化超时配置（秒 -> 毫秒，限定 15s ~ 300s，默认 60s）
+ */
+export function getEffectiveTimeoutMs(timeoutSeconds?: number | null): number {
+  const sec =
+    typeof timeoutSeconds === 'number' && Number.isFinite(timeoutSeconds)
+      ? Math.max(MIN_TIMEOUT_SECONDS, Math.min(MAX_TIMEOUT_SECONDS, Math.round(timeoutSeconds)))
+      : DEFAULT_TIMEOUT_SECONDS;
+  return sec * 1000;
+}
+
+/**
+ * 检测常见推理模型（如 o1、o3、o4-mini、deepseek-reasoner、deepseek-r1、qwq 等，兼容带 vendor/ 前缀命名），
+ * 这些模型在部分 OpenAI 兼容端点传入 temperature 会触发 HTTP 400，需自动省略该字段。
+ */
+export function isReasoningModel(model: string): boolean {
+  const normalized = model.trim().toLowerCase();
+  if (!normalized) return false;
+  const baseName = normalized.includes('/')
+    ? normalized.slice(normalized.lastIndexOf('/') + 1)
+    : normalized;
+  return (
+    /^o[134](?:$|[._-])/.test(baseName) ||
+    /^deepseek-(?:reasoner|r1)(?:$|[._-])/.test(baseName) ||
+    /^qwq(?:$|[._-])/.test(baseName)
+  );
+}
+
 /**
  * 归一化拼接 /chat/completions 接口地址
  */
@@ -146,6 +178,18 @@ export async function callChatCompletion(
 
   const startTime = performance.now();
 
+  const requestBody: Record<string, unknown> = {
+    model: model.trim(),
+    messages,
+    stream: false,
+  };
+  if (!isReasoningModel(model)) {
+    requestBody.temperature =
+      typeof temperature === 'number' && Number.isFinite(temperature)
+        ? temperature
+        : 0.2;
+  }
+
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -153,15 +197,7 @@ export async function callChatCompletion(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey.trim()}`,
       },
-      body: JSON.stringify({
-        model: model.trim(),
-        messages,
-        temperature:
-          typeof temperature === 'number' && Number.isFinite(temperature)
-            ? temperature
-            : 0.2,
-        stream: false,
-      }),
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
 
@@ -260,12 +296,13 @@ export async function testApiConnection(params: {
   baseUrl: string;
   apiKey: string;
   model: string;
+  timeoutSeconds?: number;
   signal?: AbortSignal;
 }): Promise<
   | { ok: true; latencyMs: number; replySnippet: string }
   | { ok: false; error: string }
 > {
-  const { baseUrl, apiKey, model, signal } = params;
+  const { baseUrl, apiKey, model, timeoutSeconds, signal } = params;
   if (!apiKey.trim()) {
     return {
       ok: false,
@@ -280,6 +317,12 @@ export async function testApiConnection(params: {
   }
 
   try {
+    const probeTimeoutMs =
+      timeoutSeconds !== undefined
+        ? getEffectiveTimeoutMs(timeoutSeconds)
+        : isReasoningModel(model)
+        ? 60_000
+        : 15_000;
     const res = await callChatCompletion({
       baseUrl,
       apiKey,
@@ -288,7 +331,7 @@ export async function testApiConnection(params: {
       userInput: 'Reply with OK',
       temperature: 0,
       signal,
-      timeoutMs: 15_000,
+      timeoutMs: probeTimeoutMs,
     });
     return {
       ok: true,

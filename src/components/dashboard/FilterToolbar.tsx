@@ -1,13 +1,5 @@
 import React, { useMemo } from 'react';
-import {
-  AlertCircle,
-  Download,
-  Filter,
-  ListFilter,
-  ShieldAlert,
-  TrendingDown,
-  TrendingUp,
-} from 'lucide-react';
+import { Download, Filter } from 'lucide-react';
 import { exportEvalReportCsv } from '../../services/fileIo';
 import { useEvalStore } from '../../store/useEvalStore';
 import { QuickFilterType } from '../../types/eval';
@@ -28,7 +20,6 @@ export const FilterToolbar: React.FC = () => {
     [cases, records, quickFilter, selectedTag]
   );
 
-  // 统计各快捷筛选按钮在当前 Tag 下的数量
   const counts = useMemo(() => {
     return {
       all: filterEvalCases(cases, records, 'all', selectedTag).length,
@@ -48,43 +39,32 @@ export const FilterToolbar: React.FC = () => {
     key: QuickFilterType;
     label: string;
     count: number;
-    icon: React.ReactNode;
-    activeClass: string;
+    dotClass?: string;
   }> = [
-    {
-      key: 'all',
-      label: '全部用例',
-      count: counts.all,
-      icon: <ListFilter className="h-3.5 w-3.5" />,
-      activeClass: 'bg-slate-900 text-white border-slate-900',
-    },
+    { key: 'all', label: '全部用例', count: counts.all },
     {
       key: 'badcase',
-      label: '仅看 Badcase',
+      label: 'Badcase',
       count: counts.badcase,
-      icon: <AlertCircle className="h-3.5 w-3.5" />,
-      activeClass: 'bg-rose-600 text-white border-rose-600',
+      dotClass: 'bg-rose-500',
     },
     {
       key: 'assertion_failed',
       label: '断言未通过',
       count: counts.assertion_failed,
-      icon: <ShieldAlert className="h-3.5 w-3.5" />,
-      activeClass: 'bg-orange-600 text-white border-orange-600',
+      dotClass: 'bg-amber-500',
     },
     {
       key: 'b_better',
-      label: '仅看 B 优于 A',
+      label: 'B 优于 A',
       count: counts.b_better,
-      icon: <TrendingUp className="h-3.5 w-3.5" />,
-      activeClass: 'bg-emerald-600 text-white border-emerald-600',
+      dotClass: 'bg-emerald-500',
     },
     {
       key: 'b_worse',
-      label: '仅看 B 劣于 A',
+      label: 'B 劣于 A',
       count: counts.b_worse,
-      icon: <TrendingDown className="h-3.5 w-3.5" />,
-      activeClass: 'bg-amber-600 text-white border-amber-600',
+      dotClass: 'bg-rose-400',
     },
   ];
 
@@ -109,9 +89,9 @@ export const FilterToolbar: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-t-xl border-b border-slate-200 bg-white px-4 py-2.5">
-      {/* 快捷对比筛选按钮组 */}
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-col gap-2 rounded-t-lg border-b border-slate-200/80 bg-white px-3.5 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      {/* 快捷对比筛选按钮组（移动端单行轻滑轨防 5 行折行，克制单色激活态 + 6px 语义色点） */}
+      <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap sm:overflow-visible">
         {filterButtons.map((btn) => {
           const active = quickFilter === btn.key;
           return (
@@ -119,17 +99,23 @@ export const FilterToolbar: React.FC = () => {
               key={btn.key}
               type="button"
               onClick={() => setQuickFilter(btn.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                 active
-                  ? btn.activeClass
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              {btn.icon}
+              {btn.dotClass && (
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${btn.dotClass}`}
+                />
+              )}
               <span>{btn.label}</span>
               <span
-                className={`ml-0.5 rounded-full px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
-                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                className={`rounded px-1 font-mono text-[11px] leading-4 tabular-nums ${
+                  active
+                    ? 'bg-white/15 text-slate-100'
+                    : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 {btn.count}
@@ -140,14 +126,14 @@ export const FilterToolbar: React.FC = () => {
       </div>
 
       {/* Tag 筛选 + CSV 评测报告导出 */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1.5 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+        <div className="flex items-center gap-1.5 text-xs text-slate-500">
           <Filter className="h-3.5 w-3.5 text-slate-400" />
-          <span>标签：</span>
           <select
+            aria-label="按场景标签筛选"
             value={selectedTag}
             onChange={(e) => setSelectedTag(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:border-slate-400 focus:outline-none"
           >
             <option value="ALL">全部标签 ({cases.length})</option>
             {tagOptions.map((t) => (
@@ -156,22 +142,22 @@ export const FilterToolbar: React.FC = () => {
               </option>
             ))}
           </select>
+
+          {isFiltered && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickFilter('all');
+                setSelectedTag('ALL');
+              }}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline"
+            >
+              重置
+            </button>
+          )}
         </div>
 
-        {isFiltered && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuickFilter('all');
-              setSelectedTag('ALL');
-            }}
-            className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
-          >
-            重置筛选
-          </button>
-        )}
-
-        <div className="hidden h-4 w-px bg-slate-200 sm:block" />
+        <div className="hidden h-3.5 w-px bg-slate-200 sm:block" />
 
         {isFiltered ? (
           <div className="flex items-center gap-1.5">
@@ -179,7 +165,7 @@ export const FilterToolbar: React.FC = () => {
               type="button"
               disabled={filteredCases.length === 0}
               onClick={handleExportFiltered}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
               title="仅导出当前筛选列表中的评测结果（带 UTF-8 BOM）"
             >
               <Download className="h-3.5 w-3.5" />
@@ -189,7 +175,7 @@ export const FilterToolbar: React.FC = () => {
               type="button"
               disabled={cases.length === 0}
               onClick={handleExportAll}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
               title="导出全量评测报告（带 UTF-8 BOM）"
             >
               <span>全量 ({cases.length})</span>
@@ -200,11 +186,11 @@ export const FilterToolbar: React.FC = () => {
             type="button"
             disabled={cases.length === 0}
             onClick={handleExportAll}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
             title="导出包含扩展变量、规则断言结果、最新人工校准得分与校准备注的 CSV 报告（带 UTF-8 BOM）"
           >
-            <Download className="h-3.5 w-3.5 text-indigo-600" />
-            <span>导出 CSV 报告 ({cases.length})</span>
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            <span>导出 CSV ({cases.length})</span>
           </button>
         )}
       </div>

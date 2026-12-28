@@ -8,6 +8,7 @@ import {
 import {
   computeVariantConfigHash,
   evaluateAssertions,
+  interpolatePromptTemplate,
 } from '../utils/assertions';
 
 export const DEMO_DATASET_NAME = '内置 Demo：电商分析 Text-to-SQL 评测集';
@@ -224,6 +225,10 @@ interface DemoVariantSeed {
   };
 }
 
+const DEMO_CASE_BY_ID = new Map<string, TestCase>(
+  DEMO_TEST_CASES.map((c) => [c.id, c])
+);
+
 function createRecord(
   caseId: string,
   hashA: string,
@@ -231,7 +236,19 @@ function createRecord(
   a: DemoVariantSeed,
   b: DemoVariantSeed
 ): CaseEvalRecord {
-  const buildSide = (seed: DemoVariantSeed, configHash: string) => {
+  const testCase = DEMO_CASE_BY_ID.get(caseId);
+  const snapshotA = testCase
+    ? interpolatePromptTemplate(DEMO_PROMPT_A.systemPrompt, testCase)
+    : DEMO_PROMPT_A.systemPrompt;
+  const snapshotB = testCase
+    ? interpolatePromptTemplate(DEMO_PROMPT_B.systemPrompt, testCase)
+    : DEMO_PROMPT_B.systemPrompt;
+
+  const buildSide = (
+    seed: DemoVariantSeed,
+    configHash: string,
+    systemPromptSnapshot: string
+  ) => {
     const currentScore: JudgeScore = {
       accuracy: seed.accuracy,
       format: seed.format,
@@ -260,14 +277,15 @@ function createRecord(
       calibrationNote: seed.calibrated?.note,
       assertionResult: evaluateAssertions(seed.output, DEMO_ASSERTION_CONFIG),
       configHash,
+      systemPromptSnapshot,
       modelUsed: DEMO_DEFAULT_MODEL,
     };
   };
 
   return {
     caseId,
-    variantA: buildSide(a, hashA),
-    variantB: buildSide(b, hashB),
+    variantA: buildSide(a, hashA, snapshotA),
+    variantB: buildSide(b, hashB, snapshotB),
   };
 }
 

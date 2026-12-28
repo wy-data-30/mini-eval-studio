@@ -2,19 +2,33 @@ import React, { useMemo } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Gavel,
   Loader2,
   PauseCircle,
   Play,
   RotateCw,
   Settings2,
+  SlidersHorizontal,
   Square,
 } from 'lucide-react';
 import { getEffectiveJudgeModel } from '../../services/judgeService';
 import { useEvalStore } from '../../store/useEvalStore';
 import { getEffectiveVariantModel } from '../../utils/assertions';
 
-export const RunProgressBar: React.FC = () => {
+interface RunProgressBarProps {
+  collapsed?: boolean;
+  onExpandEditor?: () => void;
+  activeAssertionCount?: number;
+  usedVarsCount?: number;
+}
+
+export const RunProgressBar: React.FC<RunProgressBarProps> = ({
+  collapsed = false,
+  onExpandEditor,
+  activeAssertionCount = 0,
+  usedVarsCount = 0,
+}) => {
   const cases = useEvalStore((s) => s.cases);
   const records = useEvalStore((s) => s.records);
   const isDemoMode = useEvalStore((s) => s.isDemoMode);
@@ -84,12 +98,10 @@ export const RunProgressBar: React.FC = () => {
       }
     }
 
-    // 真实失败数不包含主动停止（cancelled）
     const totalErrors = runErrorRequests + judgeErrorRequests;
     const finishedRequests = fullyScoredRequests + totalErrors;
     const actionableRetryCount = totalRequests - fullyScoredRequests;
 
-    // 保持批次运行中与点击「停止评测」后的进度分母/分子一致，消除停止瞬间的进度百分比跳变
     const useBatchWindow =
       (batchRun.isRunning || batchRun.wasStopped) && batchRun.totalTasks > 0;
     const progressDenominator = useBatchWindow
@@ -141,10 +153,10 @@ export const RunProgressBar: React.FC = () => {
 
   const renderRunningStageText = () => {
     if (stats.runningRequests > 0 && stats.judgingRequests > 0) {
-      return `流水线并发执行中：模型生成中 (${stats.runningRequests}) → 裁判打分中 (${stats.judgingRequests})`;
+      return `流水线并发执行中：模型生成 (${stats.runningRequests}) → 裁判打分 (${stats.judgingRequests})`;
     }
     if (stats.judgingRequests > 0) {
-      return `当前阶段：裁判打分中（${stats.judgingRequests} 项正在调用 ${effectiveJudgeModel} 评判）`;
+      return `当前阶段：裁判打分中（${stats.judgingRequests} 项正在调用 ${effectiveJudgeModel}）`;
     }
     if (stats.runningRequests > 0) {
       return `当前阶段：模型生成中（${stats.runningRequests} 项正在调用 ${apiSettings.targetModel}）`;
@@ -158,7 +170,6 @@ export const RunProgressBar: React.FC = () => {
       return;
     }
 
-    // 若当前已有跑测产出或人工校准记录，二次确认防止误触清空
     if (stats.hasNonIdleData) {
       const calibNotice =
         stats.calibratedRequests > 0
@@ -180,38 +191,85 @@ export const RunProgressBar: React.FC = () => {
   };
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        {/* 左侧模型与并发参数概览 */}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+    <div
+      className={`${
+        collapsed ? 'bg-white' : 'border-t border-slate-200/80 bg-slate-50/50'
+      } px-3.5 py-2 space-y-2`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* 左侧：折叠态显示一体化 Prompt 摘要 + 模型参数；展开态显示模型与并发参数 */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-600">
+          {collapsed && (
+            <>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                <span>Prompt A/B 配置</span>
+              </span>
+
+              <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" />
+
+              <span className="hidden items-center gap-1.5 text-[11px] leading-4 text-slate-500 lg:inline-flex">
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">
+                  A Temp {promptA.temperature.toFixed(1)}
+                </span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">
+                  B Temp {promptB.temperature.toFixed(1)}
+                </span>
+                {usedVarsCount > 0 && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">
+                    {usedVarsCount} 变量
+                  </span>
+                )}
+                {activeAssertionCount > 0 && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">
+                    {activeAssertionCount} 断言
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:border-indigo-300 hover:text-indigo-700"
-            title="点击修改被测模型、裁判模型或并发设置"
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] leading-4 text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900"
+            title={`点击修改被测模型、裁判模型、并发（${apiSettings.concurrency}）与超时（${apiSettings.timeoutSeconds}s）`}
           >
-            <Settings2 className="h-3.5 w-3.5 text-slate-400" />
+            <Settings2 className="h-3 w-3 text-slate-400" />
             <span>
-              被测：<strong className="font-mono">{modelLabel}</strong>
+              被测 <strong className="font-mono font-medium text-slate-800">{modelLabel}</strong>
             </span>
-            <span className="text-slate-300">|</span>
+            <span className="text-slate-300">·</span>
             <span className="inline-flex items-center gap-1">
-              <Gavel className="h-3 w-3 text-indigo-500" />
-              裁判：<strong className="font-mono">{effectiveJudgeModel}</strong>
+              <Gavel className="h-3 w-3 text-slate-400" />
+              裁判 <strong className="font-mono font-medium text-slate-800">{effectiveJudgeModel}</strong>
             </span>
-            <span className="text-slate-300">|</span>
-            <span>并发：{apiSettings.concurrency}</span>
+            <span className="hidden text-slate-300 sm:inline">·</span>
+            <span className="hidden font-mono sm:inline">
+              并发 {apiSettings.concurrency} / {apiSettings.timeoutSeconds}s
+            </span>
           </button>
 
-          {!hasApiKey && (
-            <span className="text-[11px] text-amber-700">
-              （尚未配置 API Key，点击「开始评测」将打开设置框）
+          {!hasApiKey && !collapsed && (
+            <span className="text-[11px] leading-4 text-slate-500">
+              未配置 API Key，点击「开始评测」将唤起设置
             </span>
           )}
         </div>
 
         {/* 右侧操作按钮组 */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {collapsed && onExpandEditor && (
+            <button
+              type="button"
+              onClick={onExpandEditor}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            >
+              <span>展开编辑</span>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+          )}
+
           {!isAnyTaskInFlight &&
             !isDemoMode &&
             (stats.finishedRequests > 0 ||
@@ -221,11 +279,11 @@ export const RunProgressBar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void retryAllFailedEval()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 shadow-sm transition hover:bg-amber-100"
-                title="已生成输出的条目将仅补跑裁判打分，已停止/生成失败/待跑条目将按需继续执行"
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+                title="已生成输出的条目将仅补跑裁判打分（沿用生成快照），已停止/生成失败/待跑条目将按需继续执行"
               >
                 <RotateCw className="h-3.5 w-3.5" />
-                <span>补跑未完成/失败项 ({stats.actionableRetryCount})</span>
+                <span>补跑未完成 ({stats.actionableRetryCount})</span>
               </button>
             )}
 
@@ -233,9 +291,9 @@ export const RunProgressBar: React.FC = () => {
             <button
               type="button"
               onClick={stopBatchEval}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700"
+              className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-rose-700"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
+              <Square className="h-3 w-3 fill-current" />
               <span>停止评测</span>
             </button>
           ) : (
@@ -243,20 +301,20 @@ export const RunProgressBar: React.FC = () => {
               type="button"
               onClick={handleStartEvalClick}
               disabled={cases.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Play className="h-3.5 w-3.5 fill-current" />
+              <Play className="h-3 w-3 fill-current" />
               <span>开始评测</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 实时进度条与阶段反馈 */}
+      {/* 实时进度条与阶段反馈（扁平分割线，去嵌套子卡框） */}
       {showProgressPanel && (
-        <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 space-y-2">
+        <div className="space-y-1.5 border-t border-slate-200/80 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2 font-medium text-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 font-medium text-slate-700">
               {isAnyTaskInFlight ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
@@ -264,9 +322,9 @@ export const RunProgressBar: React.FC = () => {
                 </>
               ) : batchRun.wasStopped || stats.cancelledRequests > 0 ? (
                 <>
-                  <PauseCircle className="h-3.5 w-3.5 text-slate-600" />
-                  <span className="text-slate-700">
-                    评测已手动停止（已保留完成结果，可点击「补跑未完成/失败项」继续）
+                  <PauseCircle className="h-3.5 w-3.5 text-slate-500" />
+                  <span>
+                    评测已手动停止（已保留完成结果，可点击「补跑未完成」继续）
                   </span>
                 </>
               ) : stats.totalErrors > 0 ? (
@@ -279,47 +337,45 @@ export const RunProgressBar: React.FC = () => {
                 </>
               ) : stats.unscoredGeneratedRequests > 0 ? (
                 <>
-                  <AlertCircle className="h-3.5 w-3.5 text-indigo-600" />
+                  <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
                   <span>
-                    检测到 {stats.unscoredGeneratedRequests} 项已生成输出尚未打分，可点击「补跑未完成/失败项」直接完成打分
+                    检测到 {stats.unscoredGeneratedRequests} 项已生成输出尚未打分，可点击「补跑未完成」继续
                   </span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  <span className="text-emerald-800">
+                  <span className="text-slate-800">
                     全部 A/B 生成与 LLM-as-a-Judge 自动打分已完成
                   </span>
                 </>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
-              <span className="text-slate-600">
-                进度：
-                <strong className="text-slate-900">
-                  {stats.progressNumerator} / {stats.progressDenominator}
-                </strong>
-              </span>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] leading-4 tabular-nums">
               <span className="text-slate-500">
-                （完结用例 {stats.completedCases} / {stats.totalCases}）
+                进度{' '}
+                <strong className="text-slate-900">
+                  {stats.progressNumerator}/{stats.progressDenominator}
+                </strong>
+                （用例 {stats.completedCases}/{stats.totalCases}）
               </span>
               {stats.cancelledRequests > 0 && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
                   已停止 {stats.cancelledRequests}
                 </span>
               )}
               {stats.runErrorRequests > 0 && (
-                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">
                   生成失败 {stats.runErrorRequests}
                 </span>
               )}
               {stats.judgeErrorRequests > 0 && (
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                  裁判解析失败 {stats.judgeErrorRequests}
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">
+                  裁判失败 {stats.judgeErrorRequests}
                 </span>
               )}
-              <span className="font-semibold text-indigo-700">{stats.percent}%</span>
+              <span className="font-semibold text-slate-900">{stats.percent}%</span>
             </div>
           </div>
 
@@ -327,11 +383,9 @@ export const RunProgressBar: React.FC = () => {
             <div
               className={`h-full rounded-full transition-all duration-300 ${
                 isAnyTaskInFlight
-                  ? stats.judgingRequests > 0 && stats.runningRequests === 0
-                    ? 'bg-violet-600'
-                    : 'bg-indigo-600'
+                  ? 'bg-indigo-600'
                   : batchRun.wasStopped || stats.cancelledRequests > 0
-                  ? 'bg-slate-500'
+                  ? 'bg-slate-400'
                   : stats.totalErrors > 0
                   ? 'bg-rose-500'
                   : 'bg-emerald-500'

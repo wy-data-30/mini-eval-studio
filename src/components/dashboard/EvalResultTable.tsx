@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -40,67 +41,130 @@ const DIMENSION_META: Array<{
   },
 ];
 
+/**
+ * 常态归灰、仅异常着色：4~5 分保持克制中性白底，3 分微灰强调，仅 ≤2 分使用 rose 警示
+ */
 function getCapsuleColorClass(score: number): string {
   if (score <= 2) {
-    return 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100';
+    return 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/80';
   }
   if (score === 3) {
-    return 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/80';
+    return 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100';
   }
-  if (score === 4) {
-    return 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50';
-  }
-  return 'border-emerald-200 bg-emerald-50/60 text-emerald-800 hover:bg-emerald-100/80';
+  return 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50';
 }
+
+interface PopoverPosition {
+  top: number;
+  left: number;
+  openBelow: boolean;
+}
+
+const POPOVER_WIDTH = 180;
+const POPOVER_HEIGHT = 74;
+const HEADER_SAFE_TOP = 60;
 
 interface ScoreCapsuleGroupProps {
   caseId: string;
   variant: VariantKey;
   result: VariantEvalResult;
+  preferBottom?: boolean;
 }
 
 /**
- * 高密度色阶评分胶囊组（替代粗糙原生 <select>），点击单个胶囊弹出轻量 1~5 分改分浮层
+ * 评分胶囊组：采用 document.body Portal + fixed 视口夹紧定位，
+ * 首行/贴近顶栏时自动向下翻转，彻底脱离 .overflow-x-auto 裁切且不侵入表头。
  */
 const ScoreCapsuleGroup: React.FC<ScoreCapsuleGroupProps> = ({
   caseId,
   variant,
   result,
+  preferBottom = false,
 }) => {
   const calibrateScore = useEvalStore((s) => s.calibrateScore);
   const [openDim, setOpenDim] = useState<ScoreDimension | null>(null);
+  const [popoverPos, setPopoverPos] = useState<PopoverPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  const closePopover = useCallback(() => {
+    setOpenDim(null);
+    setPopoverPos(null);
+  }, []);
 
   useEffect(() => {
     if (!openDim) return;
+
     const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
       if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        containerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
       ) {
-        setOpenDim(null);
+        return;
       }
+      closePopover();
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setOpenDim(null);
+        closePopover();
       }
     };
+    const handleScrollOrResize = () => {
+      closePopover();
+    };
+
     document.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleEsc, true);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleEsc, true);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, [openDim]);
+  }, [openDim, closePopover]);
 
   if (!result.score) return null;
+
+  const handleToggleCapsule = (
+    dimKey: ScoreDimension,
+    triggerEl: HTMLButtonElement
+  ) => {
+    if (openDim === dimKey) {
+      closePopover();
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const canOpenAbove =
+      !preferBottom && rect.top - POPOVER_HEIGHT - 8 >= HEADER_SAFE_TOP;
+    const canOpenBelow =
+      rect.bottom + POPOVER_HEIGHT + 8 <= window.innerHeight;
+    const openBelow = preferBottom
+      ? canOpenBelow
+      : !canOpenAbove && canOpenBelow;
+    const top = openBelow ? rect.bottom + 6 : rect.top - 6;
+    const left = Math.max(
+      12,
+      Math.min(rect.left, window.innerWidth - POPOVER_WIDTH - 12)
+    );
+
+    setOpenDim(dimKey);
+    setPopoverPos({ top, left, openBelow });
+  };
+
+  const activeDimMeta = openDim
+    ? DIMENSION_META.find((d) => d.key === openDim) ?? null
+    : null;
+  const activeVal = openDim ? result.score[openDim] : null;
+  const activeOrigVal = openDim ? result.originalScore?.[openDim] : undefined;
 
   return (
     <div
       ref={containerRef}
-      className="relative flex flex-wrap items-center gap-1.5"
+      className="flex flex-wrap items-center gap-1"
       onClick={(e) => e.stopPropagation()}
     >
       {DIMENSION_META.map((dim) => {
@@ -111,72 +175,89 @@ const ScoreCapsuleGroup: React.FC<ScoreCapsuleGroupProps> = ({
         const isOpen = openDim === dim.key;
 
         return (
-          <div key={dim.key} className="relative">
-            <button
-              type="button"
-              aria-label={`${caseId} Prompt ${variant} ${dim.title}`}
-              title={`${dim.title}：当前 ${val} 分${
-                isEdited ? `（AI 原分 ${origVal} 分）` : ''
-              }，点击快速人工改分`}
-              onClick={() =>
-                setOpenDim((prev) => (prev === dim.key ? null : dim.key))
-              }
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums transition ${getCapsuleColorClass(
-                val
-              )} ${isOpen ? 'ring-2 ring-indigo-500/30' : ''}`}
-            >
-              <span className="font-sans font-normal opacity-75">
-                {dim.shortLabel}
-              </span>
-              <span>{val}</span>
-              {isEdited && (
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              )}
-            </button>
-
-            {isOpen && (
-              <div
-                role="dialog"
-                aria-label={`校准 ${dim.title}`}
-                className="absolute bottom-full left-0 z-30 mb-1.5 w-44 rounded-lg border border-slate-200 bg-white p-2 shadow-xl"
-              >
-                <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-500">
-                  <span className="font-semibold text-slate-700">
-                    {dim.shortLabel} · 人工改分
-                  </span>
-                  {origVal !== undefined && (
-                    <span className="font-mono">AI原分:{origVal}</span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-1">
-                  {[1, 2, 3, 4, 5].map((num) => {
-                    const active = val === num;
-                    return (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => {
-                          calibrateScore(caseId, variant, dim.key, num);
-                          setOpenDim(null);
-                        }}
-                        className={`h-6 w-7 rounded font-mono text-xs font-semibold transition ${
-                          active && num <= 2
-                            ? 'bg-rose-600 text-white'
-                            : active
-                            ? 'bg-indigo-600 text-white'
-                            : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
-                        }`}
-                      >
-                        {num}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+          <button
+            key={dim.key}
+            type="button"
+            aria-label={`${caseId} Prompt ${variant} ${dim.title}`}
+            title={`${dim.title}：当前 ${val} 分${
+              isEdited ? `（AI 原分 ${origVal} 分）` : ''
+            }，点击快速人工改分`}
+            onClick={(e) => handleToggleCapsule(dim.key, e.currentTarget)}
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 tabular-nums transition-colors ${getCapsuleColorClass(
+              val
+            )} ${isOpen ? 'ring-2 ring-slate-900/15 border-slate-400' : ''}`}
+          >
+            <span className="font-sans font-normal opacity-70">
+              {dim.shortLabel}
+            </span>
+            <span>{val}</span>
+            {isEdited && (
+              <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
             )}
-          </div>
+          </button>
         );
       })}
+
+      {openDim &&
+        activeDimMeta &&
+        activeVal !== null &&
+        popoverPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label={`校准 ${activeDimMeta.title}`}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: popoverPos.top,
+              left: popoverPos.left,
+              width: POPOVER_WIDTH,
+              transform: popoverPos.openBelow
+                ? 'translateY(0)'
+                : 'translateY(-100%)',
+              zIndex: 60,
+            }}
+            className="rounded-lg border border-slate-200/90 bg-white p-2 shadow-lg"
+          >
+            <div className="mb-1.5 flex items-center justify-between text-[11px] leading-4 text-slate-500">
+              <span className="font-medium text-slate-800">
+                {activeDimMeta.shortLabel} · 人工改分
+              </span>
+              {activeOrigVal !== undefined && (
+                <span className="font-mono tabular-nums text-slate-400">
+                  AI:{activeOrigVal}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              {[1, 2, 3, 4, 5].map((num) => {
+                const active = activeVal === num;
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      calibrateScore(caseId, variant, openDim, num);
+                      closePopover();
+                    }}
+                    className={`h-6 w-7 rounded font-mono text-xs font-medium transition-colors ${
+                      active && num <= 2
+                        ? 'bg-rose-600 text-white'
+                        : active
+                        ? 'bg-slate-900 text-white'
+                        : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {num}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
@@ -187,6 +268,7 @@ interface InlineScoreCellProps {
   result: VariantEvalResult | undefined;
   currentConfigHash: string;
   isBatchRunning: boolean;
+  isFirstRow: boolean;
 }
 
 const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
@@ -195,6 +277,7 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   result,
   currentConfigHash,
   isBatchRunning,
+  isFirstRow,
 }) => {
   const retrySingleVariant = useEvalStore((s) => s.retrySingleVariant);
   const retryJudgeOnly = useEvalStore((s) => s.retryJudgeOnly);
@@ -219,6 +302,7 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
     result?.configHash && result.configHash !== currentConfigHash
   );
 
+  // 常态归灰、仅异常着色：断言通过仅展示极淡微标，断言失败才渲染 amber 徽标
   const renderAssertionBadge = () => {
     const ar = result?.assertionResult;
     if (!ar || ar.checkedCount === 0) return null;
@@ -229,9 +313,9 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
       return (
         <span
           title={`前置规则断言未通过：\n${failTip}`}
-          className="inline-flex items-center gap-0.5 rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700 ring-1 ring-inset ring-orange-600/25"
+          className="inline-flex items-center gap-0.5 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-800"
         >
-          <ShieldAlert className="h-2.5 w-2.5" />
+          <ShieldAlert className="h-3 w-3 shrink-0 text-amber-600" />
           断言失败
         </span>
       );
@@ -239,10 +323,9 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
     return (
       <span
         title={`已通过全部 ${ar.checkedCount} 项前置确定性规则断言`}
-        className="inline-flex items-center gap-0.5 rounded bg-emerald-50/80 px-1 py-0.5 text-[10px] font-medium text-emerald-700"
+        className="inline-flex items-center text-slate-300"
       >
-        <ShieldCheck className="h-2.5 w-2.5" />
-        断言✓
+        <ShieldCheck className="h-3.5 w-3.5" />
       </span>
     );
   };
@@ -252,10 +335,10 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
     return (
       <span
         title="当前版本的 Prompt 文本、温度或独立模型已修改，此结果为旧配置跑出"
-        className="inline-flex items-center gap-0.5 rounded border border-dashed border-amber-300 bg-amber-50/60 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+        className="inline-flex items-center gap-0.5 rounded border border-dashed border-amber-300 bg-amber-50/70 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-800"
       >
-        <History className="h-2.5 w-2.5" />
-        配置已变更
+        <History className="h-3 w-3" />
+        已变更
       </span>
     );
   };
@@ -263,8 +346,8 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   // 1. 正在调用被测模型生成输出
   if (result?.status === 'running') {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <div className="inline-flex items-center gap-1.5 rounded bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
         <span>模型生成中...</span>
       </div>
     );
@@ -273,20 +356,20 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   // 2. 已生成输出，正在调用裁判模型打分
   if (result?.status === 'judging') {
     return (
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex items-center gap-1">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 ring-1 ring-inset ring-violet-600/20">
-              <Loader2 className="h-3 w-3 animate-spin" />
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-700">
+              <Loader2 className="h-3 w-3 animate-spin text-indigo-600" />
               <span>裁判打分中...</span>
             </span>
             {renderAssertionBadge()}
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-slate-400">
+          <span className="font-mono text-[11px] leading-4 tabular-nums text-slate-400">
             {result.latencyMs !== null ? `${result.latencyMs}ms` : '-'}
           </span>
         </div>
-        <p className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded border border-slate-200/70 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+        <p className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-4 text-slate-500">
           {result.output || '（空输出）'}
         </p>
       </div>
@@ -297,11 +380,11 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   if (result?.status === 'cancelled') {
     const hasOutput = result.latencyMs !== null;
     return (
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-500/20">
-              <PauseCircle className="h-3 w-3 text-slate-500" />
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-600">
+              <PauseCircle className="h-3 w-3 text-slate-400" />
               {hasOutput ? '已停止' : '已手动停止'}
             </span>
             {hasOutput && renderAssertionBadge()}
@@ -313,11 +396,11 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
               onClick={handleRetryJudge}
               title={
                 batchDisabledTip ||
-                '模型输出已保留，无需重跑生成，直接继续裁判打分'
+                '模型输出已保留，将沿用生成当时的提示词快照重新裁判打分'
               }
-              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Gavel className="h-3 w-3" />
+              <Gavel className="h-3 w-3 text-slate-400" />
               重试打分
             </button>
           ) : (
@@ -326,23 +409,23 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
               disabled={isBatchRunning}
               onClick={handleRetryFull}
               title={batchDisabledTip || '继续运行该条用例的生成与自动打分'}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <RotateCw className="h-3 w-3" />
+              <RotateCw className="h-3 w-3 text-slate-400" />
               继续运行
             </button>
           )}
         </div>
         {hasOutput ? (
           <p
-            className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded border border-slate-200/70 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-600"
+            className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-4 text-slate-500"
             title={result.output}
           >
             {result.output || '（空输出）'}
           </p>
         ) : (
           result.errorMessage && (
-            <p className="line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] text-slate-500">
+            <p className="line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] leading-4 text-slate-500">
               {result.errorMessage}
             </p>
           )
@@ -354,9 +437,9 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   // 4. 被测模型请求失败
   if (result?.status === 'run_error') {
     return (
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20">
+          <span className="inline-flex items-center gap-1 rounded border border-rose-200/80 bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-rose-700">
             <AlertCircle className="h-3 w-3" />
             请求失败
           </span>
@@ -365,7 +448,7 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
             disabled={isBatchRunning}
             onClick={handleRetryFull}
             title={batchDisabledTip || '重试该条生成与打分'}
-            className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RotateCw className="h-3 w-3" />
             重试
@@ -373,7 +456,7 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
         </div>
         {result.errorMessage && (
           <p
-            className="line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] leading-snug text-rose-600"
+            className="line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] leading-4 text-rose-600"
             title={result.errorMessage}
           >
             {result.errorMessage}
@@ -386,10 +469,10 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   // 5. 裁判解析失败
   if (result?.status === 'judge_parse_error') {
     return (
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/25">
+            <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-amber-800">
               <AlertTriangle className="h-3 w-3 text-amber-600" />
               裁判解析失败
             </span>
@@ -399,18 +482,18 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
             type="button"
             disabled={isBatchRunning}
             onClick={handleRetryJudge}
-            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-800 shadow-sm transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             title={
               batchDisabledTip ||
-              '基于已生成的模型输出单独重新调用裁判打分（无需重跑生成）'
+              '基于已生成的模型输出与生成当时的 Prompt 快照重新裁判打分'
             }
           >
-            <Gavel className="h-3 w-3" />
+            <Gavel className="h-3 w-3 text-slate-400" />
             重试打分
           </button>
         </div>
         <p
-          className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded border border-slate-200/70 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-600"
+          className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-4 text-slate-500"
           title={result.output}
         >
           {result.output || '（空输出）'}
@@ -423,17 +506,17 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   if (!result || result.status === 'idle') {
     return (
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+        <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-500">
           待跑测
         </span>
         <button
           type="button"
           disabled={isBatchRunning}
           onClick={handleRetryFull}
-          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:border-indigo-300 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
           title={batchDisabledTip || '单独运行该项生成与自动打分'}
         >
-          <RotateCw className="h-2.5 w-2.5" />
+          <RotateCw className="h-3 w-3 text-slate-400" />
           单条运行
         </button>
       </div>
@@ -443,11 +526,11 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
   // 7. 已成功生成输出但暂无评分
   if (!result.score) {
     return (
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-              <CheckCircle2 className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-700">
+              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
               已生成
             </span>
             {renderAssertionBadge()}
@@ -458,16 +541,16 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
             type="button"
             disabled={isBatchRunning}
             onClick={handleRetryJudge}
-            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
-            title={batchDisabledTip || '无需重跑生成，直接调用裁判模型打分'}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            title={batchDisabledTip || '沿用生成快照直接调用裁判模型打分'}
           >
-            <Gavel className="h-3 w-3" />
+            <Gavel className="h-3 w-3 text-slate-400" />
             重试打分
           </button>
         </div>
 
         <p
-          className="line-clamp-2 break-words [overflow-wrap:anywhere] rounded border border-slate-200/70 bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-snug text-slate-700"
+          className="line-clamp-2 break-words [overflow-wrap:anywhere] rounded bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-4 text-slate-600"
           title={result.output}
         >
           {result.output || '（空输出）'}
@@ -476,29 +559,24 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
     );
   }
 
-  // 8. 已包含完整三维评分（展示均分 + 断言/过期/校准徽标 + 1 行输出摘要 + 色阶改分胶囊）
+  // 8. 完整三维评分单元格（克制层级：均分 + 仅异常徽标 + 无框等宽摘要 + Portal 评分胶囊）
   const avg = getCaseAverageScore(result.score);
   const badcase = isBadcaseScore(result.score);
 
   return (
-    <div className="min-w-0 space-y-1.5">
-      {/* 均分与状态徽章行 */}
-      <div className="flex flex-wrap items-center gap-1">
+    <div className="min-w-0 space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span
-          className={`font-mono text-sm font-bold tabular-nums ${
-            badcase
-              ? 'text-rose-600'
-              : variant === 'B'
-              ? 'text-indigo-700'
-              : 'text-slate-800'
+          className={`font-mono text-sm font-semibold tabular-nums ${
+            badcase ? 'text-rose-600' : 'text-slate-900'
           }`}
         >
           {avg !== null ? avg.toFixed(2) : '--'}
         </span>
 
         {badcase && (
-          <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20">
-            <AlertTriangle className="h-2.5 w-2.5" />
+          <span className="inline-flex items-center gap-0.5 rounded border border-rose-200/80 bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-rose-700">
+            <AlertTriangle className="h-3 w-3 shrink-0" />
             Badcase
           </span>
         )}
@@ -512,31 +590,36 @@ const InlineScoreCell: React.FC<InlineScoreCellProps> = ({
                 ? `已人工校准：${result.calibrationNote}`
                 : '已人工校准评分'
             }
-            className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20"
+            className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-4 text-slate-600"
           >
-            <PenLine className="h-2.5 w-2.5" />
+            <PenLine className="h-3 w-3 text-slate-400" />
             已校准
           </span>
         )}
 
         {renderStaleBadge()}
 
-        <span className="ml-auto font-mono text-[10px] tabular-nums text-slate-400">
+        <span className="ml-auto font-mono text-[11px] leading-4 tabular-nums text-slate-400">
           {result.latencyMs !== null ? `${result.latencyMs}ms` : '-'} ·{' '}
           {result.totalTokens != null ? `${result.totalTokens}t` : '-'}
         </span>
       </div>
 
-      {/* 1 行等宽输出预览（无需逐条点开抽屉即可直观扫视 SQL/文本输出） */}
+      {/* 无外框等宽输出摘要（降噪去框） */}
       <div
-        className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded border border-slate-200/70 bg-slate-50/90 px-2 py-0.5 font-mono text-[11px] leading-snug text-slate-600"
+        className="line-clamp-1 break-words [overflow-wrap:anywhere] rounded bg-slate-50 px-2 py-0.5 font-mono text-[11px] leading-4 text-slate-500"
         title={result.output}
       >
         {result.output ? result.output.replace(/\s+/g, ' ') : '（空输出）'}
       </div>
 
-      {/* 高密度色阶评分胶囊（点击弹轻量浮层改分） */}
-      <ScoreCapsuleGroup caseId={caseId} variant={variant} result={result} />
+      {/* 高密度克制评分胶囊（点击通过 Portal 弹出视口安全改分浮层） */}
+      <ScoreCapsuleGroup
+        caseId={caseId}
+        variant={variant}
+        result={result}
+        preferBottom={isFirstRow}
+      />
     </div>
   );
 };
@@ -574,13 +657,13 @@ export const EvalResultTable: React.FC = () => {
 
   if (filteredCases.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-b-xl bg-white px-6 py-12 text-center">
-        <SearchX className="h-8 w-8 text-slate-300" />
+      <div className="flex flex-col items-center justify-center rounded-b-lg bg-white px-6 py-12 text-center">
+        <SearchX className="h-7 w-7 text-slate-300" />
         <p className="mt-2 text-sm font-medium text-slate-700">
           当前筛选条件下暂无匹配的评测用例
         </p>
         <p className="mt-1 text-xs text-slate-400">
-          您可以切换上方的快捷筛选按钮或重置场景标签过滤条件
+          可切换上方快捷筛选或重置场景标签过滤条件
         </p>
         <button
           type="button"
@@ -588,7 +671,7 @@ export const EvalResultTable: React.FC = () => {
             setQuickFilter('all');
             setSelectedTag('ALL');
           }}
-          className="mt-3.5 rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
+          className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
         >
           查看全部用例
         </button>
@@ -597,35 +680,35 @@ export const EvalResultTable: React.FC = () => {
   }
 
   return (
-    <div className="overflow-x-auto rounded-b-xl bg-white">
+    <div className="overflow-x-auto rounded-b-lg bg-white">
       <table className="w-full min-w-[960px] table-fixed border-collapse text-left">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-            <th className="sticky left-0 z-10 w-28 border-r border-slate-200/70 bg-slate-50 px-3.5 py-2.5">
+          <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-medium leading-4 text-slate-500">
+            <th className="sticky left-0 z-10 w-28 border-r border-slate-200/80 bg-slate-50 px-3.5 py-2">
               用例 ID / 标签
             </th>
-            <th className="px-4 py-2.5">用户输入 (Input) & 诊断摘要</th>
-            <th className="w-72 px-3.5 py-2.5">
+            <th className="px-3.5 py-2">用户输入 (Input) & 诊断摘要</th>
+            <th className="w-72 px-3.5 py-2">
               <div className="flex items-center justify-between gap-1">
-                <span>Prompt A（基线版）</span>
-                <span className="truncate font-mono text-[10px] font-normal text-slate-400">
+                <span className="text-slate-700">Prompt A（基线版）</span>
+                <span className="truncate font-mono font-normal text-slate-400">
                   {modelA}
                 </span>
               </div>
             </th>
-            <th className="w-72 px-3.5 py-2.5">
+            <th className="w-72 px-3.5 py-2">
               <div className="flex items-center justify-between gap-1">
-                <span>Prompt B（实验版）</span>
-                <span className="truncate font-mono text-[10px] font-normal text-indigo-500">
+                <span className="text-slate-900">Prompt B（实验版）</span>
+                <span className="truncate font-mono font-normal text-slate-400">
                   {modelB}
                 </span>
               </div>
             </th>
-            <th className="w-32 px-3.5 py-2.5 text-right">对比差值 / 详情</th>
+            <th className="w-28 px-3.5 py-2 text-right">差值 / 详情</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 text-sm">
-          {filteredCases.map((testCase) => {
+        <tbody className="divide-y divide-slate-100 text-xs">
+          {filteredCases.map((testCase, rowIndex) => {
             const record = records[testCase.id];
             const avgA = getCaseAverageScore(record?.variantA.score);
             const avgB = getCaseAverageScore(record?.variantB.score);
@@ -642,113 +725,113 @@ export const EvalResultTable: React.FC = () => {
               isBadcaseScore(record?.variantA.score) ||
               isBadcaseScore(record?.variantB.score);
 
+            // 100% 不透明纯色背景 + 2px 左侧状态竖线：彻底消除窄屏横向滚动透字与桌面端双色割裂
+            const stickyAccentClass =
+              hasRunError || hasBadcase
+                ? 'shadow-[inset_2px_0_0_0_#e11d48]'
+                : hasJudgeError
+                ? 'shadow-[inset_2px_0_0_0_#d97706]'
+                : '';
+
             const stickyCellBg = isSelected
-              ? 'bg-indigo-50'
-              : hasRunError || hasBadcase
-              ? 'bg-rose-50/95 group-hover:bg-rose-50'
-              : hasJudgeError
-              ? 'bg-amber-50/95 group-hover:bg-amber-50'
+              ? 'bg-slate-100'
               : 'bg-white group-hover:bg-slate-50';
 
             return (
               <tr
                 key={testCase.id}
                 onClick={() => setActiveCaseId(testCase.id)}
-                className={`group cursor-pointer transition ${
-                  isSelected
-                    ? 'bg-indigo-50/70'
-                    : hasRunError || hasBadcase
-                    ? 'bg-rose-50/20 hover:bg-rose-50/50'
-                    : hasJudgeError
-                    ? 'bg-amber-50/30 hover:bg-amber-50/60'
-                    : 'hover:bg-slate-50/90'
+                className={`group cursor-pointer transition-colors ${
+                  isSelected ? 'bg-slate-100' : 'bg-white hover:bg-slate-50'
                 }`}
               >
                 {/* ID & Tag */}
                 <td
-                  className={`sticky left-0 z-10 align-top border-r border-slate-100 px-3.5 py-3 transition ${stickyCellBg}`}
+                  className={`sticky left-0 z-10 align-top border-r border-slate-100 px-3.5 py-2.5 transition-colors ${stickyCellBg} ${stickyAccentClass}`}
                 >
-                  <div className="break-words [overflow-wrap:anywhere] font-mono text-xs font-bold text-slate-800">
+                  <div className="break-words [overflow-wrap:anywhere] font-mono text-xs font-semibold text-slate-900">
                     {testCase.id}
                   </div>
                   {testCase.tag && (
-                    <span className="mt-1 inline-block max-w-full break-words [overflow-wrap:anywhere] rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                    <span className="mt-1 inline-block max-w-full break-words [overflow-wrap:anywhere] rounded bg-slate-100 px-1.5 py-0.5 text-[11px] leading-4 text-slate-600">
                       {testCase.tag}
                     </span>
                   )}
                 </td>
 
                 {/* Input & brief reason */}
-                <td className="min-w-0 align-top px-4 py-3">
+                <td className="min-w-0 align-top px-3.5 py-2.5">
                   <p className="line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-medium leading-relaxed text-slate-800">
                     {testCase.input}
                   </p>
                   {record?.variantB.calibrationNote ||
                   record?.variantA.calibrationNote ? (
-                    <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] text-amber-700">
-                      校准备注：
+                    <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] leading-4 text-slate-600">
+                      <span className="font-medium text-slate-700">校准备注：</span>
                       {record?.variantB.calibrationNote ||
                         record?.variantA.calibrationNote}
                     </p>
                   ) : record?.variantB.score?.reason ? (
-                    <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] text-slate-500">
+                    <p className="mt-1 line-clamp-1 break-words [overflow-wrap:anywhere] text-[11px] leading-4 text-slate-500">
                       B 点评：{record.variantB.score.reason}
                     </p>
                   ) : hasJudgeError ? (
-                    <p className="mt-1 text-[11px] text-amber-700">
-                      提示：模型输出已保留，可点击「重试打分」单独重新评判
+                    <p className="mt-1 text-[11px] leading-4 text-amber-700">
+                      模型输出已保留，可点击「重试打分」单独重新评判
                     </p>
                   ) : null}
                 </td>
 
                 {/* Variant A */}
-                <td className="min-w-0 align-top px-3.5 py-3">
+                <td className="min-w-0 align-top px-3.5 py-2.5">
                   <InlineScoreCell
                     caseId={testCase.id}
                     variant="A"
                     result={record?.variantA}
                     currentConfigHash={currentHashA}
                     isBatchRunning={isBatchRunning}
+                    isFirstRow={rowIndex === 0}
                   />
                 </td>
 
                 {/* Variant B */}
-                <td className="min-w-0 align-top px-3.5 py-3">
+                <td className="min-w-0 align-top px-3.5 py-2.5">
                   <InlineScoreCell
                     caseId={testCase.id}
                     variant="B"
                     result={record?.variantB}
                     currentConfigHash={currentHashB}
                     isBatchRunning={isBatchRunning}
+                    isFirstRow={rowIndex === 0}
                   />
                 </td>
 
                 {/* Diff & Drawer trigger */}
-                <td className="align-top px-3.5 py-3 text-right">
-                  <div className="flex flex-col items-end gap-2">
+                <td className="align-top px-3.5 py-2.5 text-right">
+                  <div className="flex flex-col items-end gap-1.5">
                     {delta !== null ? (
                       <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-4 tabular-nums ${
                           Math.abs(delta) < 1e-6
                             ? 'bg-slate-100 text-slate-600'
                             : delta > 0
                             ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-700'
+                            : 'bg-rose-50 text-rose-700'
                         }`}
                       >
                         {Math.abs(delta) < 1e-6
                           ? '0.00 持平'
                           : delta > 0
-                          ? `+${delta.toFixed(2)} B 优`
-                          : `${delta.toFixed(2)} B 劣`}
+                          ? `+${delta.toFixed(2)} B优`
+                          : `${delta.toFixed(2)} B劣`}
                       </span>
                     ) : (
                       <span className="text-xs text-slate-400">-</span>
                     )}
 
-                    <span className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-600 transition group-hover:translate-x-0.5">
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-medium leading-4 text-slate-500 transition-colors group-hover:text-slate-900">
                       诊断详情
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </div>
                 </td>
